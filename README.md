@@ -23,7 +23,7 @@ Open **Settings → Views** to choose how the sidebar and the keyboard switcher 
 
 **Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
 
-**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin**, **Move to Group** or **Use Saved Order**. Drag within a group on the same desktop with search cleared. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately.
+**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin**, **Move to Group** or **Use Saved Order**. Drag within a group on the same desktop with search cleared. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
 
 **Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Open Contexts keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
 
@@ -73,7 +73,7 @@ The window switcher defaults to most recently used order. You can continue selec
 | Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
 | Window activation | Attempts to restore minimized or hidden windows when activated |
 | Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
-| Native macOS app | Built with Swift, AppKit, and SwiftUI; app updates use Sparkle |
+| Native macOS app | Built with Swift, AppKit and SwiftUI. Use View Fork Builds to find updates. |
 
 ### Saved window groups
 
@@ -99,7 +99,7 @@ Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc
 2. Quit any running copy of Open Contexts before launching this one. Both copies share preferences and group data. Keep a backup of `~/Library/Application Support/OpenContexts/groups.json` if you plan to switch back.
 3. Launch `OpenContexts.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
 
-**Updates.** The original project's releases and the in-app Sparkle update feed install upstream versions. Use this fork's Actions builds or build from this checkout to retain the changes.
+**Updates.** Use **View Fork Builds…** in the menu bar to open this fork’s GitHub Actions builds. This copy leaves the upstream Sparkle updater disabled. Quit older copies before launching the new app.
 
 ## Usage
 
@@ -107,7 +107,7 @@ Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc
 - `Command + backtick`: Open the switcher for windows of the current app.
 - Group mode: With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Views or record a single shortcut for entering and leaving group mode under Shortcuts.
   Turn off **Enable groups** in the Window switcher column of Views to disable group mode while keeping sidebar groups.
-- Search: Open the switcher, hold its modifier, type an app name or window title, then release to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters; clearing the query restores the list. With no matches, releasing only closes the switcher. Input supports English letters, numbers and symbols (printable ASCII). Chinese names and titles match full toneless pinyin, such as `weixin` or `weix` for 微信; initials such as `wx` and Chinese input are not supported.
+- Search: Open the switcher, hold its modifier, type an app name or window title, then release to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters; clearing the query restores the list. With no matches, releasing only closes the switcher. Search accepts Unicode text delivered directly by the keyboard, including accented letters. A full input-method composition window is unavailable. Chinese names and titles also match full toneless pinyin, such as `weixin` or `weix` for 微信.
 - `Esc`: Cancel switching. Release a modifier key of the shortcut to activate the selected window (`⌘` by default).
 - Custom shortcuts: Click either shortcut in Settings, then press a combination using Command, Option, or Control and a key. Shift is reserved for reverse switching; Esc cancels recording. Changes take effect immediately and persist after restarting. “Restore defaults” restores `⌘Tab` and `Command + backtick`.
 - `＋` in the sidebar: Create a group.
@@ -150,6 +150,8 @@ Groups and expected positions of restorable windows are saved in:
 
 The app first matches windows by app identifier and document URL, falling back to the title when there is no document URL. Windows with neither a title nor a document URL, and records in “Ungrouped” with ambiguous matches, can still be displayed and dragged during the current run but are not saved in the history. Historical positions of matchable windows in custom groups are retained. Changing a window title while the app runs does not regroup it. Stale records for closed windows that cannot be restored are removed automatically.
 
+**Recovery.** If group data is unreadable, window switching stays available and edits are blocked to protect the original file. Restore a valid copy or repair access, then choose **Retry** in Settings. A write error keeps your latest edits in memory. Retry before quitting. Changes to the title of a grouped or pinned window are saved after a short delay and flushed on quit.
+
 ## Development and contributions
 
 Issues and pull requests are welcome.
@@ -157,7 +159,7 @@ Issues and pull requests are welcome.
 <details>
 <summary>Releases and signing</summary>
 
-Pushing a `v*` tag triggers GitHub Actions to build a Universal DMG and publish the DMG, `SHA256SUMS.txt`, `appcast.xml` with an EdDSA signature for the DMG, and a matching Markdown release notes file to GitHub Releases. The notes are extracted from the current version in `CHANGELOG.md` and shown in Sparkle's update window. The app checks for updates at the fixed URL `https://github.com/zshnb/open-contexts/releases/latest/download/appcast.xml`. The pipeline validates the release notes link and uploads every artifact before making the release public.
+Pushing a `v*` tag triggers GitHub Actions to build a Universal DMG and publish the DMG, `SHA256SUMS.txt`, `appcast.xml` with an EdDSA signature for the DMG, and a matching Markdown release notes file to GitHub Releases. The notes are extracted from the current version in `CHANGELOG.md`. This fork does not start Sparkle or install from the original project’s appcast. The pipeline validates the release notes link and uploads every artifact before making the release public.
 
 Developer ID mode enables signing and Apple notarization by default. It requires `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_SPECIFIC_PASSWORD`. Fixed self-signed mode signs every version with the same certificate named `OpenContexts Release Signing`: Base64-encode the P12 file containing its private key into the GitHub Actions secret `OPENCONTEXTS_CERTIFICATE_P12_BASE64`, put its export password in `OPENCONTEXTS_CERTIFICATE_PASSWORD`, and set the repository variable `RELEASE_SIGNING_MODE` to `self-signed`. To build locally, run `SIGNING_MODE=self-signed CODE_SIGN_IDENTITY=<certificate SHA-1> ./scripts/build-app.sh release`. Back up this certificate and its private key securely; replacing it changes the app's code identity and may require Accessibility permission again.
 

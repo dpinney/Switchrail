@@ -302,7 +302,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateSwitchers(resetHover: true)
     }
 
+    private var activeGroupShortcut: KeyboardShortcut? {
+        guard let key = settings.groupModeShortcut else { return nil }
+        return searchDismissObserver != nil && key.typesInSearch ? nil : key
+    }
+
     private func handle(_ action: SwitcherAction) {
+        // A deferred key event can arrive after a mouse click finished switching.
+        // In that case the click's in-flight activation must be left alone.
+        switch action {
+        case .begin, .beginSearch, .toggleSidebar, .dismissSidebar: break
+        default: guard session != nil else { return }
+        }
         windowService.cancelActivation()
         switch action {
         case .toggleSidebar:
@@ -325,7 +336,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case let .groupArrow(direction, shifted):
             if let switchingGroupID = session?.groupID {
                 if shifted {
-                    if settings.groupModeShortcut == nil { changeSwitcherGroup(to: nil) }
+                    if activeGroupShortcut == nil { changeSwitcherGroup(to: nil) }
                 } else {
                     let groups = availableSwitcherGroupIDs
                     guard !groups.isEmpty else { return }
@@ -334,7 +345,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     } ?? (direction < 0 ? groups.count - 1 : 0)
                     changeSwitcherGroup(to: groups[index])
                 }
-            } else if !shifted, settings.groupModeShortcut == nil {
+            } else if !shifted, activeGroupShortcut == nil {
                 toggleSwitcherGroups()
             }
         case .toggleGroups:
@@ -477,7 +488,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             selectedID: session.groupID,
             tabs: groups.map { SwitcherPanel.GroupTab(group: $0, count: session.groupCounts[$0.id, default: 0]) },
             windowGroupNames: session.groupIDs.compactMapValues { names[$0] },
-            shortcut: settings.groupModeShortcut?.display
+            shortcut: activeGroupShortcut?.display
         )
     }
 

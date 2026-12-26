@@ -29,6 +29,15 @@ struct KeyboardShortcut: Codable, Equatable {
     var isValidGroupMode: Bool {
         hasValidKey && ![36, 48, 50, 51, 76, 123, 124, 125, 126].contains(keyCode)
     }
+    private static let functionKeys: [UInt16: Int] = [
+        122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9,
+        109: 10, 103: 11, 111: 12, 105: 13, 107: 14, 113: 15, 106: 16, 64: 17, 79: 18, 80: 19, 90: 20
+    ]
+    // These characters must remain available when no modifier is being held.
+    var typesInSearch: Bool {
+        modifiers.isEmpty && Self.functionKeys[keyCode] == nil && ![115, 116, 117, 119, 121].contains(keyCode)
+    }
+
     var display: String {
         (modifiers.contains(.maskControl) ? "⌃" : "")
             + (modifiers.contains(.maskAlternate) ? "⌥" : "")
@@ -50,11 +59,7 @@ struct KeyboardShortcut: Codable, Equatable {
             36: "↩", 48: "Tab", 49: "Space", 51: "⌫", 76: "⌤", 117: "⌦",
             123: "←", 124: "→", 125: "↓", 126: "↑", 115: "↖", 119: "↘", 116: "⇞", 121: "⇟"
         ]
-        let functionKeys: [UInt16: Int] = [
-            122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9,
-            109: 10, 103: 11, 111: 12, 105: 13, 107: 14, 113: 15, 106: 16, 64: 17, 79: 18, 80: 19, 90: 20
-        ]
-        let label = names[event.keyCode] ?? functionKeys[event.keyCode].map { "F\($0)" }
+        let label = names[event.keyCode] ?? Self.functionKeys[event.keyCode].map { "F\($0)" }
             ?? event.characters(byApplyingModifiers: [])?.uppercased() ?? ""
         self.init(keyCode: event.keyCode, modifiers: flags.intersection(Self.modifierMask), keyLabel: label)
         guard groupMode ? isValidGroupMode : isValid else { return nil }
@@ -392,9 +397,8 @@ final class ShortcutController: ObservableObject {
                modifiers == state.heldModifiers.union(groupModeShortcut.modifiers) {
                 // Preserve a user's bare group shortcut during modifier-held switching.
                 // In the persistent search field it is ordinary text. Function keys still work.
-                if state.isSearchSession, modifiers.isEmpty, let characters,
-                   ShortcutState.acceptsText(characters) {
-                    return state.appendToSearch(characters)
+                if state.isSearchSession, groupModeShortcut.typesInSearch {
+                    return characters.flatMap { state.appendToSearch($0) }
                 }
                 return isRepeat ? nil : .toggleGroups
             }
@@ -745,11 +749,16 @@ final class ShortcutController: ObservableObject {
                   && !controller.state.isSwitching, "sidebar shortcut must retain priority") else { return false }
         let letter = KeyboardShortcut(keyCode: 5, modifiers: [], keyLabel: "G")
         controller.configure(allWindows: .allWindows, currentApp: .currentApp, search: .search, groupMode: letter)
-        guard check(!KeyboardShortcut(keyCode: 36, modifiers: [], keyLabel: "Return").isValidGroupMode
+        guard check(letter.typesInSearch
+                  && !KeyboardShortcut(keyCode: 118, modifiers: [], keyLabel: "F4").typesInSearch
+                  && !KeyboardShortcut(keyCode: 5, modifiers: .maskCommand, keyLabel: "G").typesInSearch,
+                    "only unmodified typing keys yield to search"),
+              check(!KeyboardShortcut(keyCode: 36, modifiers: [], keyLabel: "Return").isValidGroupMode
                   && !KeyboardShortcut(keyCode: 76, modifiers: .maskCommand, keyLabel: "Enter").isValidGroupMode,
                     "Return and keypad Enter are reserved"),
               check(controller.keyAction(keyCode: 49, flags: .maskAlternate) == .beginSearch
                   && controller.keyAction(keyCode: 5, flags: [], characters: "g") == .search("g")
+                  && controller.keyAction(keyCode: 123, flags: []) == .groupArrow(-1, shifted: false)
                   && controller.keyAction(keyCode: 53, flags: []) == .cancel,
                     "bare letters are text while searching"),
               check(controller.keyAction(keyCode: 48, flags: .maskCommand) != nil

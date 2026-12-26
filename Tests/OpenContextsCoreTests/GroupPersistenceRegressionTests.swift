@@ -140,6 +140,82 @@ final class GroupPersistenceRegressionTests: XCTestCase {
         XCTAssertEqual(next.windows(in: group).map(\.id), ["new"])
     }
 
+    func testExactDocumentWinsRegardlessOfTitleCollisionAndScanOrder() throws {
+        let url = try temporaryFile()
+        let doc = "file:///one"
+        let group = try saveGroup(at: url, window: window("saved", "Draft", doc))
+        let exact = window("exact", "Draft", doc)
+        for other in [window("other", "Draft"), window("other", "Draft", "file:///two")] {
+            for order in [[exact, other], [other, exact]] {
+                let store = GroupStore(fileURL: url)
+                store.updateLiveWindows(order)
+                XCTAssertEqual(store.windows(in: group).map(\.id), ["exact"])
+                XCTAssertEqual(store.windows(in: GroupStore.ungroupedID).map(\.id), ["other"])
+            }
+        }
+    }
+
+    func testExplicitlyGroupedDocumentBeatsUnrelatedSinglePin() throws {
+        let url = try temporaryFile()
+        let original = GroupStore(fileURL: url)
+        let first = window("one", "Draft", "file:///one")
+        let second = window("two", "Draft", "file:///two")
+        original.reconcile([first, second])
+        original.createGroup(name: "Pinned")
+        let pinned = try XCTUnwrap(original.groups.last?.id)
+        original.createGroup(name: "Other")
+        let other = try XCTUnwrap(original.groups.last?.id)
+        original.moveWindow(id: first.id, to: pinned)
+        original.moveWindow(id: second.id, to: other)
+        original.togglePin(id: first.id)
+
+        let restored = GroupStore(fileURL: url)
+        restored.reconcile([window("new", "Draft", "file:///two")])
+        XCTAssertTrue(restored.windows(in: pinned).isEmpty)
+        XCTAssertEqual(restored.windows(in: other).map(\.id), ["new"])
+        XCTAssertFalse(restored.isPinned(id: "new"))
+    }
+
+    func testReadPinAndMoveWithTransientAXValuesKeepUsefulMetadata() throws {
+        let url = try temporaryFile()
+        let doc = "file:///draft"
+        let project = try saveGroup(at: url, window: window("saved", "Draft", doc))
+        let store = GroupStore(fileURL: url)
+        store.reconcile([window("live", "Draft")])
+        XCTAssertEqual(store.windows(in: project).map(\.id), ["live"])
+        store.updateLiveWindows([window("live", "  ", "")])
+        store.togglePin(id: "live")
+        store.createGroup(name: "Destination")
+        let destination = try XCTUnwrap(store.groups.last?.id)
+        store.moveWindow(id: "live", to: destination)
+        store.togglePin(id: "live")
+
+        for candidate in [window("a", "Draft"), window("b", "New title", doc)] {
+            let restored = GroupStore(fileURL: url)
+            restored.updateLiveWindows([candidate])
+            XCTAssertEqual(restored.windows(in: destination).map(\.id), [candidate.id])
+        }
+    }
+
+    func testAutomaticNeighborsOfPinOrMoveCanStillRestoreTheirGroup() throws {
+        for shouldPin in [false, true] {
+            let url = try temporaryFile()
+            let group = try saveGroup(at: url, window: window("saved", "Report"))
+            let store = GroupStore(fileURL: url)
+            let neighbor = window("neighbor", "Other")
+            store.updateLiveWindows([window("loading", ""), neighbor])
+            if shouldPin {
+                store.togglePin(id: neighbor.id)
+            } else {
+                store.moveWindow(id: neighbor.id, to: GroupStore.ungroupedID, before: "loading")
+            }
+            store.updateLiveWindows([window("loading", "Report"), neighbor])
+            XCTAssertEqual(store.windows(in: group).map(\.id), ["loading"])
+            XCTAssertEqual(store.windows(in: GroupStore.ungroupedID).map(\.id), ["neighbor"])
+            XCTAssertEqual(store.isPinned(id: neighbor.id), shouldPin)
+        }
+    }
+
     func testRepeatedOrUnavailablePinsDoNotConsumeSlots() {
         let order = GroupStore.arrangedWindowIDs(["a", "b", "c"],
                                                  pinned: [("missing", 0), ("b", 2), ("b", 2), ("c", -1)])

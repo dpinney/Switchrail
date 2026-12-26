@@ -61,7 +61,7 @@ Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名�
 | 当前窗口高亮 | 应用栏持续高亮当前激活窗口，沿用窗口切换器的蓝底白字样式 |
 | 窗口激活 | 激活最小化或隐藏的窗口时尝试恢复显示 |
 | 窗口信息 | 显示应用图标、窗口标题与系统可读取的 Dock 通知角标 |
-| macOS 原生应用 | 使用 Swift、AppKit 和 SwiftUI 构建；应用更新使用 Sparkle |
+| macOS 原生应用 | 使用 Swift、AppKit 和 SwiftUI 构建。可从菜单栏查看本分支构建 |
 
 ### 保存自定义窗口分组
 
@@ -87,7 +87,7 @@ Open Contexts 目前不支持触控板切换手势。全屏行为仍需在更多
 2. 退出正在运行的 Open Contexts。两个版本共用偏好设置和分组数据。要切换回上游版本，建议先备份 `~/Library/Application Support/OpenContexts/groups.json`。
 3. 启动 `OpenContexts.app`，通过菜单栏图标打开设置，按提示授予辅助功能权限。更换临时签名版本时可能需要重新授权。
 
-应用内的更新源仍指向上游项目。若要保留本分支的功能，请使用本分支的构建或自行编译。
+从菜单栏选择「查看本分支构建…」即可打开本分支的 GitHub Actions 页面。本版本不启动上游 Sparkle 更新器。
 
 ## 使用
 
@@ -95,7 +95,7 @@ Open Contexts 目前不支持触控板切换手势。全屏行为仍需在更多
 - `Command + 反引号`：打开当前应用的窗口切换器。
 - 分组模式：打开切换器后，按 `←` 或 `→` 进入高亮窗口所属的分组。继续按住打开切换器时的修饰键，用 `Tab` 和 `⇧Tab` 在组内循环，用 `←` 和 `→` 切组，用 `⇧←` 或 `⇧→` 返回全局列表。在「设置 → 视图」选择默认视图，或在「设置 → 快捷键」录入一个用于进出分组模式的快捷键。
   关闭「设置 → 视图 → 窗口切换器 → 启用分组」会隐藏分组标签和入口，并停用分组模式快捷键。侧边栏仍可使用分组。
-- 搜索：打开切换器，按住修饰键输入应用名或窗口标题，松开即可切换。忽略大小写，匹配连续文本，支持空格组合搜索，如 `chr context`。`Backspace` 删除字符，删空后恢复窗口列表；无匹配时只关闭切换器。输入支持英文字母、数字和符号（可打印 ASCII）。中文应用名和标题可用不带声调的全拼匹配，如 `weixin` 或 `weix` 匹配“微信”；不支持首字母缩写（如 `wx`）和中文输入。
+- 搜索：打开切换器，按住修饰键输入应用名或窗口标题，松开即可切换。忽略大小写，匹配连续文本，支持空格组合搜索，如 `chr context`。`Backspace` 删除字符，删空后恢复窗口列表；无匹配时只关闭切换器。可搜索键盘直接输入的 Unicode 文本（包括重音字符）。中文应用名和标题可用不带声调的全拼匹配，如 `weixin` 或 `weix` 匹配“微信”；暂不支持首字母缩写（如 `wx`）和输入法组合窗口。
 - `Esc`：取消切换；松开快捷键中的任一修饰键，激活选中的窗口（默认松开 `⌘`）。
 - 自定义快捷键：在设置中点击相应快捷键，再按下 Command、Option 或 Control 与按键的组合。Shift 保留用于反向切换，Esc 取消录入。修改立即生效，重启后保留；点击“恢复默认”可恢复 `⌘Tab` 和 `Command + 反引号`。
 - 应用栏中的 `＋`：新建分组。
@@ -138,6 +138,8 @@ open dist/OpenContexts.app
 
 应用优先使用应用标识和文档 URL 匹配窗口，没有文档 URL 时使用标题。无标题且无文档地址的窗口，以及“未分组”中存在匹配歧义的记录，仍可在本次运行中显示和拖动，但不会写入历史记录。自定义分组中可匹配的历史位置会保留。运行中修改窗口标题不会重新分组，已关闭且无法恢复的旧记录会自动清理。
 
+读取分组文件失败时，仍可切换窗口。分组为只读状态，以免覆盖原文件。恢复文件或修复权限后，在设置中点击「重试」。写入失败时，更改暂时保留在内存中，请在退出前重试。
+
 ## 开发与贡献
 
 欢迎提交 Issue 和 Pull Request。
@@ -145,7 +147,7 @@ open dist/OpenContexts.app
 <details>
 <summary>发布与签名</summary>
 
-推送 `v*` 标签后，GitHub Actions 会构建 Universal DMG，并将 DMG、`SHA256SUMS.txt`、含有 DMG EdDSA 签名的 `appcast.xml` 和与 DMG 同名的 Markdown 更新说明发布到 GitHub Releases。说明从 `CHANGELOG.md` 的当前版本提取，检测到新版本时显示在 Sparkle 更新窗口中。应用通过固定地址 `https://github.com/zshnb/open-contexts/releases/latest/download/appcast.xml` 检查更新。流水线校验说明链接、上传全部产物后，再公开发布。
+推送 `v*` 标签后，GitHub Actions 会构建 Universal DMG，并将 DMG、`SHA256SUMS.txt`、含有 DMG EdDSA 签名的 `appcast.xml` 和与 DMG 同名的 Markdown 更新说明发布到 GitHub Releases。说明从 `CHANGELOG.md` 的当前版本提取，本分支不启动 Sparkle 更新器。流水线校验说明链接、上传全部产物后，再公开发布。
 
 Developer ID 模式默认启用签名与 Apple 公证，需要配置 `APPLE_CERTIFICATE_P12_BASE64`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_TEAM_ID` 和 `APPLE_APP_SPECIFIC_PASSWORD`。固定自签名模式使用同一份名为 `OpenContexts Release Signing` 的证书签署所有版本：将包含私钥的 P12 文件以 Base64 编码存入 GitHub Actions Secret `OPENCONTEXTS_CERTIFICATE_P12_BASE64`，将导出密码存入 `OPENCONTEXTS_CERTIFICATE_PASSWORD`，并将仓库变量 `RELEASE_SIGNING_MODE` 设为 `self-signed`。本地可用 `SIGNING_MODE=self-signed CODE_SIGN_IDENTITY=<证书 SHA-1> ./scripts/build-app.sh release` 构建。请安全备份这份证书与私钥；更换证书会改变应用代码身份，可能再次要求辅助功能授权。
 

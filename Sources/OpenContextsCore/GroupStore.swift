@@ -35,6 +35,20 @@ public final class GroupStore: ObservableObject {
             title = window.title
             documentURL = window.documentURL
         }
+
+        /// Accessibility can temporarily omit either attribute during a scan or a manual edit.
+        mutating func refreshIdentity(from window: WindowInfo) {
+            if appID != window.appID {
+                appID = window.appID
+                title = window.title
+                documentURL = window.documentURL
+                return
+            }
+            if !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                title = window.title
+            }
+            if let url = window.documentURL, !url.isEmpty { documentURL = url }
+        }
     }
 
     private struct State: Codable {
@@ -78,10 +92,7 @@ public final class GroupStore: ObservableObject {
             if let savedID = savedIDByWindowID[window.id] {
                 updateSavedWindow(id: savedID, from: window)
             } else {
-                let saved = SavedWindow(window)
-                windowsByGroup[Self.ungroupedID, default: []].append(saved)
-                savedIDByWindowID[window.id] = saved.id
-                provisionalIDs.insert(saved.id)
+                appendProvisionalWindow(window)
             }
         }
 
@@ -122,8 +133,7 @@ public final class GroupStore: ObservableObject {
                     guard saved.documentURL?.isEmpty != false, saved.title != window.title,
                           !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                 }
-                windowsByGroup[group.id]?[index].title = window.title
-                windowsByGroup[group.id]?[index].documentURL = window.documentURL
+                windowsByGroup[group.id]?[index].refreshIdentity(from: window)
                 needsSave = true
             }
         }
@@ -317,9 +327,7 @@ public final class GroupStore: ObservableObject {
                     if liveID == id { break }
                     continue
                 }
-                let saved = SavedWindow(live)
-                windowsByGroup[Self.ungroupedID, default: []].append(saved)
-                savedIDByWindowID[liveID] = saved.id
+                appendProvisionalWindow(live)
                 if liveID == id { break }
             }
         }
@@ -437,9 +445,6 @@ public final class GroupStore: ObservableObject {
             return receivedDocument || receivedTitle ? window.id : nil
         })
         guard !late.isEmpty || liveIDs != Set(activeWindows.keys) else { return }
-        let liveKeyCounts = Dictionary(grouping: windows.flatMap {
-            Self.matchKeys(appID: $0.appID, title: $0.title, documentURL: $0.documentURL)
-        }, by: { $0 }).mapValues(\.count)
         var savedByKey: [String: [String]] = [:]
         var savedByID: [String: SavedWindow] = [:]
         for group in groups {
@@ -457,30 +462,41 @@ public final class GroupStore: ObservableObject {
         let liveByApp = Dictionary(grouping: windows, by: \.appID)
         let pinnedByApp = Dictionary(grouping: savedByID.values.filter { $0.pinnedPosition != nil },
                                      by: \.appID)
+        let ungroupedIDs = Set(windowsByGroup[Self.ungroupedID, default: []].map(\.id))
         for (appID, live) in liveByApp where live.count == 1 {
             guard let window = live.first, let pinned = pinnedByApp[appID], pinned.count == 1,
                   let saved = pinned.first, savedIDByWindowID[window.id] == nil,
                   !usedSavedIDs.contains(saved.id) else { continue }
+            // A unique app pin outranks ungrouped history, but must not take a document
+            // that the user explicitly placed in a different custom group.
+            if let key = Self.documentKey(appID: appID, documentURL: window.documentURL),
+               let matches = savedByKey[key], matches.count == 1, !ungroupedIDs.contains(matches[0]) {
+                continue
+            }
             if let previous = previousBindings[saved.id] { savedIDByWindowID.removeValue(forKey: previous) }
             savedIDByWindowID[window.id] = saved.id
             usedSavedIDs.insert(saved.id)
         }
         var replaced = Set<String>()
-        for window in windows.reversed() {
-            if let bound = savedIDByWindowID[window.id] {
-                guard late.contains(window.id), provisionalIDs.contains(bound) else { continue }
+        // Reserve all exact documents before a title-only row can claim one. Reverse
+        // order preserves the established tiebreak between identical live titles.
+        for documentsFirst in [true, false] {
+            for window in windows.reversed() {
+                if let bound = savedIDByWindowID[window.id] {
+                    guard late.contains(window.id), provisionalIDs.contains(bound) else { continue }
+                }
+                let document = Self.documentKey(appID: window.appID, documentURL: window.documentURL)
+                guard (document != nil) == documentsFirst else { continue }
+                let key = document ?? Self.titleKey(appID: window.appID, title: window.title)
+                guard let candidates = savedByKey[key], candidates.count == 1,
+                      let savedID = candidates.first, !usedSavedIDs.contains(savedID) else { continue }
+                if let previous = previousBindings[savedID] { savedIDByWindowID.removeValue(forKey: previous) }
+                if let temporary = savedIDByWindowID[window.id], provisionalIDs.remove(temporary) != nil {
+                    replaced.insert(temporary)
+                }
+                savedIDByWindowID[window.id] = savedID
+                usedSavedIDs.insert(savedID)
             }
-            let groupKey = Self.titleKey(appID: window.appID, title: window.title)
-            let key = liveKeyCounts[groupKey, default: 0] > 1 && savedByKey[groupKey]?.count == 1
-                ? groupKey : Self.documentKey(appID: window.appID, documentURL: window.documentURL) ?? groupKey
-            guard let candidates = savedByKey[key], candidates.count == 1,
-                  let savedID = candidates.first, !usedSavedIDs.contains(savedID) else { continue }
-            if let previous = previousBindings[savedID] { savedIDByWindowID.removeValue(forKey: previous) }
-            if let temporary = savedIDByWindowID[window.id], provisionalIDs.remove(temporary) != nil {
-                replaced.insert(temporary)
-            }
-            savedIDByWindowID[window.id] = savedID
-            usedSavedIDs.insert(savedID)
         }
         if !replaced.isEmpty {
             windowsByGroup[Self.ungroupedID]?.removeAll { replaced.contains($0.id) }
@@ -499,9 +515,7 @@ public final class GroupStore: ObservableObject {
 
     private func updateSavedWindow(id: String, from window: WindowInfo) {
         guard let (groupID, index) = location(of: id) else { return }
-        windowsByGroup[groupID]?[index].appID = window.appID
-        windowsByGroup[groupID]?[index].title = window.title
-        windowsByGroup[groupID]?[index].documentURL = window.documentURL
+        windowsByGroup[groupID]?[index].refreshIdentity(from: window)
     }
 
     private func changed(preferredSavedIDs: [String] = [],
@@ -526,12 +540,17 @@ public final class GroupStore: ObservableObject {
         revision += 1
     }
 
+    private func appendProvisionalWindow(_ window: WindowInfo) {
+        let saved = SavedWindow(window)
+        windowsByGroup[Self.ungroupedID, default: []].append(saved)
+        savedIDByWindowID[window.id] = saved.id
+        provisionalIDs.insert(saved.id)
+    }
+
     private func persistUnsavedLiveWindows() {
         for id in activeWindowOrder where savedIDByWindowID[id] == nil {
             guard let window = activeWindows[id] else { continue }
-            let saved = SavedWindow(window)
-            windowsByGroup[Self.ungroupedID, default: []].append(saved)
-            savedIDByWindowID[id] = saved.id
+            appendProvisionalWindow(window)
         }
     }
 
