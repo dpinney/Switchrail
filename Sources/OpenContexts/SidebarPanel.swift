@@ -69,6 +69,13 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var stackCrossAxisConstraint: NSLayoutConstraint?
     private var bottomItemWidthConstraints: [NSLayoutConstraint] = []
     private var previewDrop: SidebarDrop?
+    var onKeyboardEvent: ((NSEvent) -> Bool)?
+    var onKeyboardDismiss: (() -> Void)?
+    private var keyboardActive = false
+    private var keyboardSelection: SidebarTarget?
+    private let keyboardRing = SidebarFocusRing(frame: .zero)
+    private var keyboardClickPending = false
+    private var keyboardMonitors: [Any] = []
 
     private struct PendingSidebarUpdate {
         let groups: [WindowGroup]
@@ -165,13 +172,125 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         startHoverPolling()
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { keyboardActive }
     override var canBecomeMain: Bool { false }
+
+    private var keyboardItems: [(target: SidebarTarget, view: NSView)] {
+        stack.arrangedSubviews.compactMap { view -> (target: SidebarTarget, view: NSView)? in
+            if view === createButton { return (.create, view) }
+            guard let row = view as? SidebarItemView else { return nil }
+            switch row.style {
+            case let .window(id, _): return (.window(id), row)
+            case let .group(id):
+                if row.showsOnlyCreateButton { return (.create, row) }
+                return (.group(id), row)
+            case let .app(pid): return (.app(pid), row)
+            case .appHeader: return nil
+            }
+        }
+    }
+
+    var keyboardRows: [SidebarTarget] { keyboardItems.map(\.target) }
+
+    /// Keep pointer-only use nonactivating. The panel receives keys only during
+    /// explicit navigation, without activating Switchrail over the user's app.
+    func beginKeyboardFocus() -> Bool {
+        guard !dragging, !contextMenuOpen, hasVisibleContent, !keyboardRows.isEmpty else { return false }
+        if keyboardActive { return isKeyWindow }
+        keyboardActive = true
+        setShortcutExpanded(true)
+        layoutDocumentView()
+        makeKeyAndOrderFront(nil)
+        guard isVisible, isKeyWindow, makeFirstResponder(nil) else {
+            endKeyboardFocus()
+            return false
+        }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismissKeyboardFocus() }
+        }) { keyboardMonitors.append(monitor) }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if event.window === self {
+                    // Keep rows in place until mouseUp, including clicks tracked by AppKit.
+                    self.keyboardClickPending = true
+                } else {
+                    self.dismissKeyboardFocus()
+                }
+            }
+            return event
+        }) { keyboardMonitors.append(monitor) }
+        return true
+    }
+
+    func endKeyboardFocus() {
+        guard keyboardActive else { return }
+        keyboardActive = false
+        keyboardClickPending = false
+        keyboardMonitors.forEach(NSEvent.removeMonitor)
+        keyboardMonitors = []
+        setKeyboardSelection(nil)
+        // Ordering out lets AppKit hand keyboard focus back to the previous app.
+        // setShortcutExpanded restores an always-visible panel in the same turn.
+        if isKeyWindow { orderOut(nil) }
+        setShortcutExpanded(false)
+    }
+
+    private func dismissKeyboardFocus() {
+        guard keyboardActive else { return }
+        endKeyboardFocus()
+        onKeyboardDismiss?()
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        if !keyboardClickPending { dismissKeyboardFocus() }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard keyboardActive, event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+        _ = onKeyboardEvent?(event)
+        return true
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        // Handle Tab and arrows before AppKit tries to move focus between controls.
+        // Never forward an unrecognized command to the previous application.
+        if keyboardActive, event.type == .keyDown {
+            _ = onKeyboardEvent?(event)
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    func setKeyboardSelection(_ target: SidebarTarget?) {
+        let changed = target != keyboardSelection
+        keyboardSelection = target
+        guard let target, let view = keyboardItems.first(where: { $0.target == target })?.view else {
+            keyboardRing.removeFromSuperview()
+            keyboardRing.menu = nil
+            return
+        }
+        if keyboardRing.superview !== view {
+            keyboardRing.removeFromSuperview()
+            keyboardRing.frame = view.bounds
+            keyboardRing.autoresizingMask = [.width, .height]
+            keyboardRing.menu = view.menu
+            view.addSubview(keyboardRing)
+        }
+        view.scrollToVisible(view.bounds)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if changed, keyboardActive, isKeyWindow {
+            NSAccessibility.post(element: view, notification: .focusedUIElementChanged)
+        }
+    }
 
     var isShortcutExpanded: Bool { hoverState.isShortcutExpanded }
     var canDismissShortcut: Bool { isShortcutExpanded && !contextMenuOpen && !dragging }
 
     func setShortcutExpanded(_ expanded: Bool) {
+        if !expanded && keyboardActive { dismissKeyboardFocus(); return }
         hoverState.setShortcutExpanded(expanded)
         layoutPanel()
         if isShortcutExpanded {
@@ -187,6 +306,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     override func close() {
+        dismissKeyboardFocus()
         hoverTimer?.invalidate()
         hoverTimer = nil
         cancelIconRetries()
@@ -209,7 +329,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             || self.sidebarWidth != sidebarWidth
         if self.enabled != enabled {
             hoverState = SidebarHoverState()
-            if enabled {
+            if keyboardActive { hoverState.setShortcutExpanded(true) }
+            if enabled || keyboardActive {
                 startHoverPolling()
             } else {
                 hoverTimer?.invalidate()
@@ -491,7 +612,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         for row in sidebarRows {
             if case let .window(rowID, _) = row.style {
                 row.setSelected(rowID == id)
-                if position == .bottom, rowID == id, !dragging { row.scrollToVisible(row.bounds) }
+                if position == .bottom, rowID == id, !dragging, !keyboardActive { row.scrollToVisible(row.bounds) }
             }
         }
     }
@@ -534,6 +655,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private func layoutPanel() {
         guard enabled || isShortcutExpanded, hasVisibleContent else {
+            if keyboardActive { dismissKeyboardFocus(); return }
             hoverState = SidebarHoverState()
             if !enabled {
                 hoverTimer?.invalidate()
@@ -611,8 +733,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard hoverTimer == nil else { return }
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.updateHover(pointer: NSEvent.mouseLocation,
-                                  now: ProcessInfo.processInfo.systemUptime)
+                guard let self else { return }
+                if self.keyboardClickPending, !self.contextMenuOpen, !self.dragging,
+                   NSEvent.pressedMouseButtons == 0 {
+                    self.dismissKeyboardFocus()
+                } else {
+                    self.updateHover(pointer: NSEvent.mouseLocation,
+                                     now: ProcessInfo.processInfo.systemUptime)
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -620,7 +748,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func updateHover(pointer: CGPoint, now: TimeInterval) {
-        guard enabled || isShortcutExpanded, hasVisibleContent else { return }
+        guard !keyboardActive, enabled || isShortcutExpanded, hasVisibleContent else { return }
         let frames = sidebarFrames()
         if hoverState.update(pointer: pointer, edgeFrame: frames.edge, expandedFrame: frames.expanded,
                              dragging: dragging, menuOpen: contextMenuOpen, now: now) {
@@ -644,6 +772,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let active = sourceDragging || destinationDragging
         guard dragging != active else { return }
         dragging = active
+        if active && keyboardActive { keyboardClickPending = true }
         updateHover(pointer: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
         guard !active else {
             originalRowOrder = groupRows
@@ -990,6 +1119,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY))
         }
         scroll.reflectScrolledClipView(clip)
+        if keyboardActive { setKeyboardSelection(keyboardSelection) }
     }
 
     private func createGroup() {
@@ -1007,7 +1137,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         onDeleteGroup(id)
     }
 
-    private func requestName(title: String, value: String, completion: (String) -> Void) {
+    func requestName(title: String, value: String, completion: (String) -> Void) {
         let field = NSTextField(string: value)
         field.frame.size = NSSize(width: 240, height: 24)
         let alert = NSAlert()
@@ -1026,6 +1156,56 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     var smokeRowsAreCompact: Bool {
         let rows = sidebarRows
         return !rows.isEmpty && rows.allSatisfy(\.smokeHeightIsValid)
+    }
+
+    func smokeKeyboardFocusIsValid() -> Bool {
+        guard !keyboardActive, !canBecomeKey, isVisible else { return false }
+        layoutDocumentView()
+        let rows = keyboardRows
+        let expected = sidebarRows.compactMap { row -> SidebarTarget? in
+            switch row.style {
+            case .appHeader: nil
+            case let .group(id): row.showsOnlyCreateButton ? .create : .group(id)
+            case let .window(id, _): .window(id)
+            case let .app(pid): .app(pid)
+            }
+        }
+        let standalone: [SidebarTarget] = stack.arrangedSubviews.contains { $0 === createButton } ? [.create] : []
+        guard rows == standalone + expected, let first = rows.first, let last = rows.last else { return false }
+        let originalOrigin = scroll.contentView.bounds.origin
+        let focused = smokeSelectedWindowIDs
+        defer {
+            setKeyboardSelection(nil)
+            scroll.contentView.scroll(to: originalOrigin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        for target in [last, first] {
+            setKeyboardSelection(target)
+            guard let view = keyboardRing.superview,
+                  view === keyboardItems.first(where: { $0.target == target })?.view,
+                  keyboardRing.frame == view.bounds, !keyboardRing.bounds.isEmpty,
+                  keyboardRing.hitTest(.zero) == nil,
+                  scroll.contentView.bounds.insetBy(dx: -0.5, dy: -0.5)
+                    .contains(view.convert(view.bounds, to: scroll.contentView)) else { return false }
+        }
+        setKeyboardSelection(nil)
+        guard keyboardRing.superview == nil, smokeSelectedWindowIDs == focused else { return false }
+
+        // Exercise both AppKit delivery paths without taking key status from the test host.
+        let savedHandler = onKeyboardEvent
+        var delivered: [UInt16] = []
+        keyboardActive = true
+        defer { keyboardActive = false; onKeyboardEvent = savedHandler }
+        onKeyboardEvent = { delivered.append($0.keyCode); return $0.keyCode != 0 }
+        func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                             windowNumber: windowNumber, context: nil, characters: text,
+                             charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+        }
+        guard canBecomeKey, let tab = key(48, "\t", .shift),
+              let close = key(13, "w", .command), let other = key(0, "a", []) else { return false }
+        sendEvent(tab)
+        return performKeyEquivalent(with: close) && performKeyEquivalent(with: other) && delivered == [48, 13, 0]
     }
 
     func smokeWindowMenusAreValid(windowIDs: [String], disabledID: String? = nil) -> Bool {
@@ -1306,6 +1486,29 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 }
 
+/// One overlay follows the keyboard cursor. The current window's selection
+/// continues to update independently and every pixel stays clickable.
+@MainActor
+private final class SidebarFocusRing: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7)
+        NSColor.windowBackgroundColor.withAlphaComponent(0.9).setStroke()
+        path.lineWidth = 4
+        path.stroke()
+        NSColor.keyboardFocusIndicatorColor.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+    }
+}
+
 @MainActor
 private final class BadgeLabel: NSTextField {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
@@ -1351,6 +1554,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private var titleLeading: NSLayoutConstraint?
     private var titleTrailing: NSLayoutConstraint?
     private weak var plus: CallbackButton?
+    var showsOnlyCreateButton: Bool { plus != nil && titleLabel.isHidden }
     private var showsTitle: Bool
     private var badgeWidthConstraint: NSLayoutConstraint?
     private var badgeHeightConstraint: NSLayoutConstraint?

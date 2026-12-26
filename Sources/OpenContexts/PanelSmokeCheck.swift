@@ -6,6 +6,7 @@ import QuartzCore
 enum PanelSmokeCheck {
     static func run() -> Bool {
         _ = NSApplication.shared
+        guard SidebarKey.selfCheck(), NewWindowCommand.selfCheck() else { return fail("sidebar command routing") }
         guard SwitchrailIcon.selfCheck() else { return fail("invalid app or menu bar icon") }
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
@@ -96,6 +97,7 @@ enum PanelSmokeCheck {
                 sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(3))],
                                alwaysVisible: true, fullscreen: false, position: position,
                                itemDisplayMode: displayMode)
+                guard sidebar.smokeKeyboardFocusIsValid() else { return fail("keyboard navigation on \(position)") }
                 guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeRowsAreCompact else {
                     sidebar.close()
                     return fail("edge click or header button missed in \(displayMode): \(sidebar.smokeLayoutDescription)")
@@ -323,7 +325,7 @@ enum PanelSmokeCheck {
                        alwaysVisible: true, fullscreen: false, position: .right)
         sidebar.contentView?.layoutSubtreeIfNeeded()
         guard abs(sidebar.frame.height - area.height) < 1, sidebar.smokeHasOverflow,
-              sidebar.smokeVerticalScrollerIsEnabled,
+              sidebar.smokeVerticalScrollerIsEnabled, sidebar.smokeKeyboardFocusIsValid(),
               sidebar.smokeScrollLastWindowIntoView() else {
             sidebar.close()
             return fail("sidebar overflow mismatch: \(sidebar.smokeLayoutDescription) expectedArea=\(area)")
@@ -516,7 +518,7 @@ enum PanelSmokeCheck {
                   sidebar.smokeWindowItemsAreValid(showsTitle: false, maximumWidth: 44),
                   sidebar.smokeBottomItemsFit(windowCount: windows.count, maximumWindowWidth: 44),
                   sidebar.smokeHasOverflow == overflows,
-                  sidebar.smokeScrollLastWindowIntoView(),
+                  sidebar.smokeKeyboardFocusIsValid(), sidebar.smokeScrollLastWindowIntoView(),
                   !overflows || abs(sidebar.frame.width - area.width) < 1,
                   abs(sidebar.frame.midX - area.midX) < 1,
                   sidebar.frame.minX >= area.minX, sidebar.frame.maxX <= area.maxX,

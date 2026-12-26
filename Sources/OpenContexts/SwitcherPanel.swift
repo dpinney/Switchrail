@@ -75,6 +75,8 @@ final class SwitcherPanel: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
 
+        // A quick modifier release can otherwise finish before the opening animation.
+        animationBehavior = .none
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
@@ -209,6 +211,7 @@ final class SwitcherPanel: NSPanel {
         orderFrontRegardless()
         layoutDocumentView()
         revealSelectedRow()
+        displayIfNeeded()
     }
 
     func updateSelection(index: Int, resetHover: Bool) {

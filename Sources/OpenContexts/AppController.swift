@@ -12,6 +12,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let settings = AppSettings()
     private lazy var launchAtLogin = LaunchAtLoginController()
 
+    private lazy var sidebarKeyboard = SidebarKeyboardController(
+        service: windowService, store: groupStore, settings: settings,
+        render: { [weak self] in self?.updateSidebars() },
+        allowEdit: { [weak self] in self?.allowGroupEdit() == true }
+    )
+
     private lazy var switcherEditor = SwitcherEditor(store: groupStore, settings: settings, onBegin: { [weak self] id in
         guard let self, self.session != nil else { return }
         _ = self.session?.select(id: id)
@@ -46,7 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.restoreHiddenWindowHistory()
         windowService.setIncludeAllSpaces(settings.showWindowsFromAllDesktops)
         windowService.start()
-        if !windowService.hasAccessibility || groupStore.isReadOnly { showSettings() }
+        if !windowService.hasAccessibility || !shortcuts.isRunning || groupStore.isReadOnly { showSettings() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -83,8 +89,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func configureShortcuts() {
         applyShortcutSettings()
         shortcuts.canBegin = { [weak self] currentAppOnly in
-            guard let self else { return false }
-            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            guard let self, NSApp.modalWindow == nil else { return false }
+            // A global switch should never block the keyboard callback on a workspace lookup.
+            let pid = currentAppOnly ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil
             return self.windowService.windows.contains {
                 (self.settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace)
                     && (!currentAppOnly || $0.processID == pid)
@@ -147,6 +154,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // objectWillChange fires before the new value is stored, so read settings on the next turn.
         settings.objectWillChange.sink { [weak self] _ in
             let previousSwitcherDisplayMode = self?.settings.switcherDisplayMode
+            let previousSidebarShortcut = self?.settings.sidebarShortcut
             DispatchQueue.main.async {
                 self?.updateSidebars()
                 self?.configureMenuBar()
@@ -156,7 +164,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                     self.applyShortcutSettings()
                     self.windowService.setIncludeAllSpaces(self.settings.showWindowsFromAllDesktops)
-                    if self.settings.sidebarShortcut == nil { self.dismissSidebar() }
+                    if previousSidebarShortcut != nil && self.settings.sidebarShortcut == nil { self.dismissSidebar() }
                     self.settingsWindow?.title = L10n.text("OpenContexts Settings", language: self.settings.language)
                     self.refreshVisibleSwitcher()
                 }
@@ -195,6 +203,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func rebuildPanels() {
+        sidebarKeyboard.end()
         if switcherEditor.sourceID != nil { finishSwitcher(activating: nil) }
         sidebars.values.forEach { $0.close() }
         switchers.values.forEach { $0.close() }
@@ -256,13 +265,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateSidebars() {
-        let grouped = settings.sidebarGroupsEnabled
-        let groups = grouped ? groupStore.groups : groupStore.groups.filter { $0.id == GroupStore.ungroupedID }
-        let windowsByGroup = groupStore.sidebarWindows(recent: windowService.windows, grouped: grouped,
-                                                       savedOrder: settings.sidebarUsesSavedOrder)
-        let pins = settings.sidebarShowsPins ? groupStore.pinnedWindowIDs : []
-
+        // Keyboard mode exposes group destinations on its display only. Restore the
+        // exact visibility preferences on exit, including a normally hidden sidebar.
+        let regular = groupStore.sidebarWindows(recent: windowService.windows, grouped: settings.sidebarGroupsEnabled,
+                                                savedOrder: settings.sidebarUsesSavedOrder)
+        let pins = settings.sidebarShowsPins || sidebarKeyboard.panel != nil ? groupStore.pinnedWindowIDs : []
         for (id, panel) in sidebars {
+            let editing = sidebarKeyboard.panel === panel
+            let grouped = editing || settings.sidebarGroupsEnabled
+            let groups = grouped ? groupStore.groups : groupStore.groups.filter { $0.id == GroupStore.ungroupedID }
+            let windowsByGroup = editing && !settings.sidebarGroupsEnabled
+                ? groupStore.sidebarWindows(recent: windowService.windows, grouped: true,
+                                            savedOrder: settings.sidebarUsesSavedOrder)
+                : regular
             panel.update(
                 groups: groups,
                 windowsByGroup: windowsByGroup,
@@ -270,18 +285,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 alwaysVisible: settings.sidebarMode == .always,
                 fullscreen: windowService.fullscreenScreenIDs.contains(id),
                 enabled: settings.sidebarMode != .hidden,
-                showUngrouped: !grouped || settings.showUngrouped,
-                showCreateGroup: grouped && settings.showCreateGroup,
+                showUngrouped: editing || !grouped || settings.showUngrouped,
+                showCreateGroup: editing || (grouped && settings.showCreateGroup),
                 verticalAlignment: settings.sidebarVerticalAlignment,
                 sidebarWidth: CGFloat(settings.sidebarWidth),
                 position: settings.sidebarPosition,
                 itemDisplayMode: settings.sidebarItemDisplayMode,
                 language: settings.language, previewMode: settings.sidebarPreviewMode,
-                showsHeaders: grouped, pins: pins
+                showsHeaders: grouped, pins: (editing || settings.sidebarShowsPins) ? pins : []
             )
             panel.updateBadges(windowService.appBadges)
             panel.updateFocusedWindow(windowService.focusedWindowID)
         }
+        sidebarKeyboard.refresh()
     }
 
     private func applyShortcutSettings() {
@@ -333,13 +349,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.cancelActivation()
         switch action {
         case .toggleSidebar:
-            finishSwitcher(activating: nil)
+            guard NSApp.modalWindow == nil else { return }
+            if session != nil { finishSwitcher(activating: nil) }
+            if sidebarKeyboard.panel != nil { dismissSidebar(); return }
             guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                     ?? NSScreen.main,
                   let panel = sidebars[Self.displayID(for: screen)] else { return }
-            let expanded = !panel.isShortcutExpanded
-            dismissSidebar()
-            panel.setShortcutExpanded(expanded)
+            sidebarKeyboard.begin(in: panel)
         case .dismissSidebar:
             dismissSidebar()
         case .beginSearch:
@@ -390,7 +406,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switcherAnchorDisplayID = nil
         startOutsideClickDismissal()
         if searchSession { trackSearchFocus() }
-        updateSwitchers(resetHover: true)
+        updateSwitchers(resetHover: true, bringForward: true)
     }
 
     private func startOutsideClickDismissal() {
@@ -445,6 +461,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func dismissSidebar() {
+        sidebarKeyboard.end()
         sidebars.values.filter { $0.isShortcutExpanded }.forEach { $0.setShortcutExpanded(false) }
     }
 
@@ -478,7 +495,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return SwitcherDisplayMode.focusedDisplay(windowFrame: windowService.frontmostWindowFrame(), in: displays)
     }
 
-    private func updateSwitchers(resetHover: Bool = false) {
+    private func updateSwitchers(resetHover: Bool = false, bringForward: Bool = false) {
         guard let session, switcherEditor.sourceID == nil else { return }
         let scope = switcherGroupScope(session)
         let targets = switcherTargetDisplayIDs()
@@ -489,7 +506,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                          groupBySpace: settings.showWindowsFromAllDesktops,
                          query: session.query, totalWindowCount: session.windowCount, language: settings.language,
                          searchFocused: searchDismissObserver != nil, scope: scope, previewMode: settings.switcherPreviewMode)
-            if !isPresented { panel.present() }
+            if bringForward || !isPresented { panel.present() }
         }
     }
 
@@ -538,6 +555,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.button?.toolTip = groupWarning ?? "Switchrail"
         item.button?.setAccessibilityLabel(groupWarning.map { "Switchrail — " + $0 } ?? "Switchrail")
         let menu = NSMenu()
+        func addAction(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: L10n.text(title, language: settings.language),
+                         action: action, keyEquivalent: "").target = self
+        }
+        addAction("Show Window Switcher", #selector(showWindowSwitcher))
+        addAction("Focus Sidebar", #selector(focusSidebar))
+        menu.addItem(.separator())
+        addAction("Restart Shortcuts", #selector(restartShortcuts))
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
                      action: #selector(showBuilds), keyEquivalent: "").target = self
@@ -549,6 +574,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem = item
     }
 
+    @objc private func showWindowSwitcher() {
+        // Let the status menu finish tracking before installing dismissal monitors.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.session != nil { self.finishSwitcher(activating: nil) }
+            if !self.shortcuts.beginManualSearch() { self.showSettings() }
+        }
+    }
+
+    @objc private func focusSidebar() {
+        DispatchQueue.main.async { [weak self] in self?.handle(.toggleSidebar) }
+    }
+
+    @objc private func restartShortcuts() {
+        if !shortcuts.restart() { showSettings() }
+    }
+
     // The upstream Sparkle feed would replace this fork and its saved-order controls.
     @objc private func showBuilds() {
         if let url = URL(string: "https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml") {
@@ -557,6 +599,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showSettings() {
+        dismissSidebar()
         if settingsWindow == nil {
             let controller = NSHostingController(rootView: SettingsView(
                 settings: settings,

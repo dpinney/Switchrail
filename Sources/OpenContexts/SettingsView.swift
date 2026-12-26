@@ -193,10 +193,33 @@ struct SettingsView: View {
                 }
             }
             settingsRow("Global shortcuts") {
-                HStack {
-                    Text(L10n.text(shortcuts.isRunning ? "Running" : "Not running", language: language))
-                    if windowService.hasAccessibility && !shortcuts.isRunning {
-                        Button(L10n.text("Retry", language: language)) { _ = shortcuts.start() }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        Image(systemName: shortcuts.isRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(shortcuts.isRunning ? Color.green : Color.orange)
+                        Text(L10n.text(shortcuts.isRunning ? "Running" : "Not running", language: language))
+                        Text(settings.allWindowsShortcut.display).fontWeight(.semibold)
+                        Button(L10n.text("Restart Shortcuts", language: language)) {
+                            _ = shortcuts.restart()
+                        }
+                        .disabled(!windowService.hasAccessibility)
+                        Button(L10n.text("Show Window Switcher", language: language)) {
+                            _ = shortcuts.beginManualSearch()
+                        }
+                        .disabled(!shortcuts.isRunning || !windowService.windows.contains(where: {
+                            settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace
+                        }))
+                    }
+                    if !windowService.hasAccessibility {
+                        Text(L10n.text("Switchrail needs Accessibility access to enable global shortcuts.",
+                                       language: language))
+                    } else if !windowService.windows.contains(where: {
+                        settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace
+                    }) {
+                        Text(L10n.text("No windows available. Check Accessibility in Settings.", language: language))
+                    } else {
+                        Text(L10n.text("Hold the shortcut modifier to keep the switcher open.", language: language))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -461,8 +484,14 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(L10n.text("Click a shortcut to record. Esc cancels; Shift switches backward.", language: language))
                         .foregroundStyle(.secondary)
-                    Text(L10n.text("Move the pointer into the sidebar and away, press its shortcut again or Esc to restore its visibility setting.", language: language))
+                    Text(L10n.text("Press ? in the sidebar for keyboard commands. Esc returns to your previous app.", language: language))
                         .foregroundStyle(.secondary)
+                    DisclosureGroup(L10n.text("Sidebar shortcuts", language: language)) {
+                        Text(SidebarKeyboardController.help(bottom: settings.sidebarPosition == .bottom, language: language))
+                            .lineSpacing(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 8)
+                    }
                     Button(L10n.text("Restore defaults", language: language)) {
                         shortcuts.cancelRecording()
                         settings.resetShortcuts()

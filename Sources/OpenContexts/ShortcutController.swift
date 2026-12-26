@@ -160,6 +160,26 @@ private struct ShortcutState {
     }
 }
 
+// No AX access is needed to exercise retry timing and overlapping sleep/session changes.
+private struct TapMaintenance {
+    var requested = false
+    var sessionInactive = false
+    var sleeping = false
+    var displaysAsleep = false
+    var allowed: Bool { requested && !sessionInactive && !sleeping && !displaysAsleep }
+    private var retryDelay = 0.5
+
+    mutating func nextDelay(healthy: Bool) -> TimeInterval? {
+        guard allowed else { return nil }
+        if healthy {
+            retryDelay = 0.5
+            return 5
+        }
+        defer { retryDelay = min(30, retryDelay * 2) }
+        return retryDelay
+    }
+}
+
 @MainActor
 final class ShortcutController: ObservableObject {
     @Published private(set) var isRunning = false
@@ -179,7 +199,10 @@ final class ShortcutController: ObservableObject {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private var workspaceObservers = Set<AnyCancellable>()
+    private var maintenance = TapMaintenance()
+    private var maintenanceTask: Task<Void, Never>?
+    private var tapGeneration = 0
     private var state = ShortcutState()
     var switchingWithControl: Bool { state.heldModifiers.contains(.maskControl) }
     private var recordingMonitor: Any?
@@ -248,14 +271,64 @@ final class ShortcutController: ObservableObject {
     }
 
     func start() -> Bool {
-        guard AXIsProcessTrusted() else { return false }
-        if let eventTap {
-            // The tap survives transient trust loss or session switches; re-enable it instead of no-op.
-            CGEvent.tapEnable(tap: eventTap, enable: true)
-            isRunning = true
-            return true
-        }
+        if workspaceObservers.isEmpty { observeSessionChanges() }
+        maintenance.requested = true
+        return checkTap()
+    }
 
+    /// Reinsert at the head of the session tap chain, even if the old tap still reports enabled.
+    @discardableResult
+    func restart() -> Bool {
+        removeTap()
+        return start()
+    }
+
+    /// Menu entry point independent of the optional search shortcut.
+    @discardableResult
+    func beginManualSearch() -> Bool {
+        guard maintenance.allowed, onAction != nil, !state.isSwitching, checkTap() else { return false }
+        cancelRecording()
+        return openSearch()
+    }
+
+    private func openSearch() -> Bool {
+        guard let onAction, let action = state.beginSearch(allowed: canBegin?(false) ?? true) else { return false }
+        onAction(action)
+        return state.isSearchSession
+    }
+
+    private var tapIsHealthy: Bool {
+        guard let eventTap, let runLoopSource, CFMachPortIsValid(eventTap),
+              CFRunLoopSourceIsValid(runLoopSource) else { return false }
+        return CGEvent.tapIsEnabled(tap: eventTap)
+    }
+
+    // A tap can disappear without a disabled callback. A first installation can also fail
+    // before Accessibility settles, in which case there is no callback to recover it.
+    @discardableResult
+    private func checkTap() -> Bool {
+        maintenanceTask?.cancel()
+        maintenanceTask = nil
+        guard maintenance.allowed else { return false }
+        let trusted = AXIsProcessTrusted()
+        if !trusted || !tapIsHealthy {
+            if eventTap != nil { removeTap() }
+            if trusted { installTap() }
+        }
+        let healthy = trusted && tapIsHealthy
+        if !healthy, eventTap != nil { removeTap() }
+        if healthy != isRunning { isRunning = healthy }
+        if let delay = maintenance.nextDelay(healthy: healthy) {
+            maintenanceTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard !Task.isCancelled else { return }
+                _ = self?.checkTap()
+            }
+        }
+        return healthy
+    }
+
+    private func installTap() {
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
             | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         guard let tap = CGEvent.tapCreate(
@@ -265,34 +338,42 @@ final class ShortcutController: ObservableObject {
             eventsOfInterest: mask,
             callback: shortcutEventCallback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return false }
-
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        ) else { return }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return
+        }
         eventTap = tap
         runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        isRunning = true
-        observeSessionChanges()
-        return true
     }
 
     func stop() {
-        cancelRecording()
-        if let action = state.finish(commit: false) { onAction?(action) }
-        onAction?(.dismissSidebar)
+        maintenance.requested = false
+        removeTap()
+    }
+
+    private func removeTap() {
+        maintenanceTask?.cancel()
+        maintenanceTask = nil
+        tapGeneration &+= 1
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            CFRunLoopSourceInvalidate(source)
         }
-        if let tap = eventTap {
+        if let tap = eventTap, CFMachPortIsValid(tap) {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
         }
-        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
-        workspaceObservers = []
         runLoopSource = nil
         eventTap = nil
-        isRunning = false
+        if isRunning { isRunning = false }
+        cancelRecording()
+        _ = state.finish(commit: false)
+        // A queued commit may have already cleared ShortcutState but not reached the panel.
+        onAction?(.cancel)
+        onAction?(.dismissSidebar)
     }
 
     func keepOpenForEditing() {
@@ -304,19 +385,16 @@ final class ShortcutController: ObservableObject {
     }
 
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let action = state.finish(commit: false) { emit(action, deferred: true) }
-            emit(.dismissSidebar, deferred: true)
-            if AXIsProcessTrusted(), let eventTap {
-                CGEvent.tapEnable(tap: eventTap, enable: true)
+        guard maintenance.allowed else { return Unmanaged.passUnretained(event) }
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput || !AXIsProcessTrusted() {
+            // Cancel queued actions immediately, but finish this callback before invalidating the port.
+            tapGeneration &+= 1
+            let generation = tapGeneration
+            DispatchQueue.main.async { [weak self] in
+                guard let self, generation == self.tapGeneration, self.maintenance.allowed else { return }
+                self.removeTap()
+                self.checkTap()
             }
-            return Unmanaged.passUnretained(event)
-        }
-
-        guard AXIsProcessTrusted() else {
-            if let action = state.finish(commit: false) { emit(action, deferred: true) }
-            emit(.dismissSidebar, deferred: true)
-            isRunning = false
             return Unmanaged.passUnretained(event)
         }
 
@@ -330,7 +408,11 @@ final class ShortcutController: ObservableObject {
         if recordingTarget != nil {
             // Defer AppKit/UI work until after the event tap returns, and swallow even ⌘Tab.
             if let keyEvent = NSEvent(cgEvent: event) {
-                DispatchQueue.main.async { [weak self] in self?.record(keyEvent) }
+                let generation = tapGeneration
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, generation == self.tapGeneration else { return }
+                    self.record(keyEvent)
+                }
             }
             return nil
         }
@@ -454,32 +536,72 @@ final class ShortcutController: ObservableObject {
             onAction?(action)
             return
         }
-        DispatchQueue.main.async { [weak self] in self?.onAction?(action) }
+        let generation = tapGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, generation == self.tapGeneration else { return }
+            self.onAction?(action)
+        }
     }
 
+    // Keep these observers across trust changes so a resign/sleep is always paired with
+    // its activation/wake. They do not collect input and are released with the controller.
     private func observeSessionChanges() {
         let center = NSWorkspace.shared.notificationCenter
-        workspaceObservers = [
-            center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) {
-                [weak self] _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.cancelRecording()
-                    if let action = self.state.finish(commit: false) { self.onAction?(action) }
-                    self.onAction?(.dismissSidebar)
-                    if let eventTap = self.eventTap { CGEvent.tapEnable(tap: eventTap, enable: false) }
-                    self.isRunning = false
+        for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
+            center.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] notification in
+                guard let self else { return }
+                switch notification.name {
+                case NSWorkspace.sessionDidResignActiveNotification: self.maintenance.sessionInactive = true
+                case NSWorkspace.sessionDidBecomeActiveNotification: self.maintenance.sessionInactive = false
+                case NSWorkspace.screensDidSleepNotification: self.maintenance.displaysAsleep = true
+                case NSWorkspace.screensDidWakeNotification: self.maintenance.displaysAsleep = false
+                case NSWorkspace.willSleepNotification: self.maintenance.sleeping = true
+                case NSWorkspace.didWakeNotification: self.maintenance.sleeping = false
+                default: return
                 }
-            },
-            center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) {
-                [weak self] _ in
-                Task { @MainActor in
-                    guard AXIsProcessTrusted(), let eventTap = self?.eventTap else { return }
-                    CGEvent.tapEnable(tap: eventTap, enable: true)
-                    self?.isRunning = true
+                guard self.maintenance.requested else { return }
+                if self.maintenance.allowed {
+                    self.checkTap()
+                } else {
+                    self.removeTap()
                 }
-            }
-        ]
+            }.store(in: &workspaceObservers)
+        }
+    }
+
+    private static func recoverySelfCheck() -> Bool {
+        var plan = TapMaintenance()
+        guard plan.nextDelay(healthy: false) == nil else { return false }
+        plan.requested = true
+        for seconds in [0.5, 1, 2, 4, 8, 16, 30, 30] {
+            guard plan.nextDelay(healthy: false) == seconds else { return false }
+        }
+        plan.sessionInactive = true
+        plan.sleeping = true
+        plan.displaysAsleep = true
+        guard !plan.allowed else { return false }
+        plan.sleeping = false
+        guard plan.nextDelay(healthy: true) == nil else { return false }
+        plan.displaysAsleep = false
+        guard plan.nextDelay(healthy: true) == nil else { return false }
+        plan.sessionInactive = false
+        guard plan.nextDelay(healthy: true) == 5, plan.nextDelay(healthy: false) == 0.5 else { return false }
+
+        let controller = ShortcutController()
+        var actions: [SwitcherAction] = []
+        controller.onAction = { actions.append($0) }
+        controller.canBegin = { _ in false }
+        guard !controller.beginManualSearch(), !controller.openSearch(), actions.isEmpty else { return false }
+        controller.canBegin = { !$0 }
+        guard controller.searchShortcut == nil, controller.openSearch(), actions == [.beginSearch],
+              !controller.openSearch(), controller.modifierAction(flags: []) == nil,
+              controller.keyAction(keyCode: 48, flags: []) == .step(1),
+              controller.keyAction(keyCode: 36, flags: []) == .commit else { return false }
+        controller.stop()
+        return !controller.isRunning && !controller.maintenance.allowed && controller.maintenanceTask == nil
+            && !controller.tapIsHealthy && !controller.beginManualSearch()
     }
 
     static func selfCheck() -> Bool {
@@ -659,7 +781,7 @@ final class ShortcutController: ObservableObject {
               grouped.keyAction(keyCode: 118, flags: [.maskCommand, .maskAlternate]) == nil,
               grouped.keyAction(keyCode: 48, flags: .maskCommand) == .step(1),
               grouped.keyAction(keyCode: 124, flags: .maskCommand) == .toggleSidebar else { return false }
-        return searchShortcutSelfCheck()
+        return recoverySelfCheck() && searchShortcutSelfCheck()
     }
 
     private static func searchShortcutSelfCheck() -> Bool {
