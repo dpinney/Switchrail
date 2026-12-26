@@ -4,7 +4,28 @@
 
 Open Contexts is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
 
-[Download for macOS](https://github.com/zshnb/open-contexts/releases/latest) · [Official website](https://opencontexts.app/) · [How to switch between windows on Mac](https://opencontexts.app/guides/switch-between-windows-on-mac/) · [Compare Mac window switchers](https://opencontexts.app/compare/)
+[Download a fork build](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [Upstream project](https://github.com/zshnb/open-contexts)
+
+## In this fork
+
+Open **Settings → Views** to choose how the sidebar and the keyboard switcher work. Each column controls one view. Both views use the same windows, groups, pins and saved arrangement.
+
+| Setting | Sidebar | Window switcher |
+| --- | --- | --- |
+| Window order | Saved order by default | Most recent first by default |
+| Groups | Show sections or one continuous list | Enable group navigation and optionally start inside the current group |
+| Pins | Show or hide pin icons | Show or hide pin icons |
+| Previews | Off, Snapshot or Live | Off, Snapshot or Live |
+
+**Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
+
+**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The bar switches to compact icons when titles no longer fit. Scroll with the mouse wheel or trackpad to reach overflow. Both panels use native Liquid Glass on macOS 26 with the current SDK and fall back to the system visual effect on older versions.
+
+**Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
+
+**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin**, **Move to Group** or **Use Saved Order**. Drag within a group on the same desktop with search cleared. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately.
+
+**Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Open Contexts keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
 
 ## Switch between windows on Mac
 
@@ -12,27 +33,27 @@ Open Contexts is a **free, open-source window switcher for macOS** with app-name
 - **Keep windows within reach.** Place the app bar on the left, right, or bottom edge of the screen, always visible or revealed when the pointer reaches the edge.
 - **Organize windows by task.** Create groups for coding, research, or chat. Drag windows into groups, pin their order, and retain your groups after restarting the app.
 
-## Screenshots
+## Upstream screenshots
 
-Actual screenshots of the macOS app.
+These images show the original app before the changes above.
 
 ### Left sidebar
 
 <img src="docs/screenshots/sidebar-left.png" alt="Open Contexts sidebar listing Mac windows in custom groups" width="188">
 
-The left and right sidebars are centered along the edge of the screen.
+Choose top, center or bottom alignment for left and right sidebars.
 
 ### Bottom bar
 
 ![Open Contexts bottom app bar with window icons and titles](docs/screenshots/sidebar-bottom.png)
 
-The bottom bar lays out windows from left to right and is centered as a whole. When space is limited, each window item shrinks evenly so all windows fit on one line.
+The bottom bar lays out windows from left to right and is centered as a whole. This fork keeps clickable icon targets and scrolls when crowded.
 
 ### Window switcher
 
 <img src="docs/screenshots/window-switcher.png" alt="Open Contexts keyboard window switcher showing individual Mac windows" width="600">
 
-The window switcher displays windows in most recently used order. You can continue selecting and switching with the keyboard.
+The window switcher defaults to most recently used order. You can continue selecting and switching with the keyboard.
 
 ## Mac window switcher features
 
@@ -49,7 +70,7 @@ The window switcher displays windows in most recently used order. You can contin
 | Sidebar shortcut | Press `⌃⌘B` to keep the sidebar open on the screen under the pointer, even when set to Off; move the pointer into the sidebar and away, press again, or press `Esc` to return to its visibility setting. Customize or disable it in Settings → Shortcuts |
 | Window search | Search by app name or window title: hold the switcher modifier, type, then release to switch; matches are highlighted in yellow |
 | Search shortcut | Enable it in Settings → General, then press `⌥Space` to open the switcher ready for typing, filter by name, and press Return to switch. No key needs to be held. Change the shortcut in Settings → Shortcuts |
-| Active window highlight | Keeps the current window highlighted in the app bar with the same blue background and white text as the window switcher |
+| Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
 | Window activation | Attempts to restore minimized or hidden windows when activated |
 | Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
 | Native macOS app | Built with Swift, AppKit, and SwiftUI; app updates use Sparkle |
@@ -70,35 +91,22 @@ Open Contexts recreates the app bar and window switcher experience of [Contexts]
 
 Open Contexts currently does not support trackpad switching gestures. Full-screen behavior still needs verification in more real-world environments. See the [Mac window switcher comparison](https://opencontexts.app/compare/) to choose a tool that fits your workflow.
 
-## Download and install on macOS
+## Try this fork
 
-Requirements: macOS 13 or later. macOS 13 has not yet been verified on physical devices.
+Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc signed app without Apple notarization. Gatekeeper may block it. The [source build](#build-from-source) is another option.
 
-1. Download the Universal DMG from the [latest release](https://github.com/zshnb/open-contexts/releases/latest).
-2. Open the DMG, drag `OpenContexts.app` to the Applications folder, and launch it from there.
-3. Once launched, Open Contexts stays in the menu bar; it has no Dock icon or main window. Click the Open Contexts menu bar icon and select “Settings…” or “Grant Accessibility Permission…”.
-4. Follow the prompt to System Settings → Privacy & Security → Accessibility and grant access to Open Contexts. If the features do not take effect immediately, quit and relaunch the app.
+1. Sign in to GitHub and open a successful [Mac app checks run](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml). Under Artifacts, download **OpenContexts-universal-adhoc**. Extract both the artifact and the enclosed `OpenContexts.zip`.
+2. Quit any running copy of Open Contexts before launching this one. Both copies share preferences and group data. Keep a backup of `~/Library/Application Support/OpenContexts/groups.json` if you plan to switch back.
+3. Launch `OpenContexts.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
 
-Accessibility permission lets Open Contexts discover and switch windows and handle keyboard shortcuts. Without permission, or while the app is closed, Open Contexts does not take over `⌘Tab`. If permission stops working after an update, remove Open Contexts from the Accessibility list, then add it back and grant access again.
-
-You can open “Settings…” or select “Quit OpenContexts” from the menu bar icon at any time. If you hid the icon, open Open Contexts again from Applications or Spotlight to show Settings, then turn the icon back on to reach these menu items.
-
-After installing a version with update support, you can select “Check for Updates…” from the menu bar and install new versions in the app. The published v0.2.1 has no updater: install the first Sparkle-enabled version, v0.3.0, manually. Subsequent updates can be installed in the app.
-
-### If macOS says the app cannot be opened
-
-Builds without a Developer ID signature and Apple notarization may be blocked by Gatekeeper. After confirming the installer came from this repository, run:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/OpenContexts.app"
-```
+**Updates.** The original project's releases and the in-app Sparkle update feed install upstream versions. Use this fork's Actions builds or build from this checkout to retain the changes.
 
 ## Usage
 
 - `⌘Tab`: Open the switcher for all windows. Press `Tab` again or `↓` to move forward; press `⇧Tab` or `↑` to move backward.
 - `Command + backtick`: Open the switcher for windows of the current app.
-- Group mode: With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under General or record a single shortcut for entering and leaving group mode under Shortcuts.
-  Turn off **Enable window switcher groups** in General to hide group labels and controls and disable the group mode shortcut. Groups remain available in the sidebar.
+- Group mode: With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Views or record a single shortcut for entering and leaving group mode under Shortcuts.
+  Turn off **Enable groups** in the Window switcher column of Views to disable group mode while keeping sidebar groups.
 - Search: Open the switcher, hold its modifier, type an app name or window title, then release to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters; clearing the query restores the list. With no matches, releasing only closes the switcher. Input supports English letters, numbers and symbols (printable ASCII). Chinese names and titles match full toneless pinyin, such as `weixin` or `weix` for 微信; initials such as `wx` and Chinese input are not supported.
 - `Esc`: Cancel switching. Release a modifier key of the shortcut to activate the selected window (`⌘` by default).
 - Custom shortcuts: Click either shortcut in Settings, then press a combination using Command, Option, or Control and a key. Shift is reserved for reverse switching; Esc cancels recording. Changes take effect immediately and persist after restarting. “Restore defaults” restores `⌘Tab` and `Command + backtick`.
@@ -107,7 +115,7 @@ xattr -dr com.apple.quarantine "/Applications/OpenContexts.app"
 - Drag a window to move it into a group or change its order; drag a group title to reorder groups.
 - Group visibility: Hide Ungrouped and its windows or the New Group button in settings. Ungrouped hides automatically when empty; custom empty groups remain. Hiding does not delete groups or windows.
 - Menu bar settings: Place the sidebar on the left, right, or bottom, and choose always visible, show on hover, or off. Left and right sidebars support top, center, and bottom alignment. The keyboard switcher stays available while the sidebar is off; reopen settings from the menu bar to enable it. Settings persist across restarts.
-- Display options: Show app icons only, or icons and window titles. If the bottom bar runs out of space, it shrinks window items evenly so all windows stay on one line without scrolling.
+- Display options: Show app icons only, or icons and window titles. The bottom bar automatically compacts and scrolls when needed.
 - Sidebar width: Drag the slider in settings to resize left and right sidebars with titles from 94 to 376 points (default: 188). Changes apply immediately and persist across restarts. Bottom and icons-only layouts keep their existing widths.
 
 When testing, first quit other tools that take over `⌘Tab` to avoid global shortcut conflicts.
@@ -119,7 +127,7 @@ Requires macOS 13 or later and Xcode Command Line Tools with Swift 5.9 support.
 If you do not have an Apple developer certificate, build with ad-hoc signing:
 
 ```sh
-git clone https://github.com/zshnb/open-contexts.git
+git clone https://github.com/dpinney/open-contexts.git
 cd open-contexts
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh

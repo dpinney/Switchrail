@@ -4,7 +4,16 @@
 
 Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名或窗口标题搜索，提供常驻应用栏和可保存的窗口分组。用 `⌘Tab` 在单个窗口之间切换，在侧边栏按任务整理窗口，并自定义键盘快捷键。全部功能免费，无需账户或订阅。
 
-[下载 macOS 版本](https://github.com/zshnb/open-contexts/releases/latest) · [官方网站](https://opencontexts.app/zh/) · [如何在 Mac 上切换窗口](https://opencontexts.app/zh/guides/switch-between-windows-on-mac/) · [Mac 窗口切换器对比](https://opencontexts.app/zh/compare/)
+[下载本分支的测试版](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [上游项目](https://github.com/zshnb/open-contexts)
+
+## 本分支的改动
+
+在「设置 → 视图」中，可分别为应用栏与窗口切换器选择排序方式、分组、固定图标和预览。两个视图共用同一套分组、固定位置和已保存的顺序。应用栏默认使用已保存的顺序，切换器默认按最近使用时间排序。
+
+- **屏幕边缘。** 左右应用栏的整行和底部应用栏的整块区域均可点击。「＋」与「未分组」共用标题行。没有未分组窗口时，按钮单独出现在列表开头。左右应用栏默认底部对齐。要让最后一个窗口紧贴可用区域底边，请关闭「显示没有窗口的应用」，并避免在末尾保留空分组。可见的程序坞仍占用屏幕空间。
+- **固定位置。** 右键单击窗口可将其固定。打开 `⌘Tab` 后，可在同一桌面和分组内拖动窗口调整顺序。请先清空搜索框。跨组移动请使用右键菜单中的「移到分组」。固定或拖动时，当前视图自动切换为已保存的顺序。编辑时松开 Command 键，切换器会保持打开。按回车键切换或按 Escape 键关闭。
+- **预览。** macOS 14 及以上系统支持「快照」和「实时」预览，默认关闭。授权屏幕录制后，可在列表中显示缩略图。实时模式会定期刷新。图片仅保存在本机内存中，面板隐藏后清除。无法预览的窗口仍显示应用图标。
+- **外观。** 使用最新 SDK 构建时，macOS 26 上的两个面板均采用系统 Liquid Glass 效果，早期系统使用原生模糊材质。
 
 ## 在 Mac 上切换与整理窗口
 
@@ -14,19 +23,19 @@ Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名�
 
 ## 运行截图
 
-以下为实际运行截图。
+以下为上游版本的运行截图。
 
 ### 左侧应用栏
 
 <img src="docs/screenshots/sidebar-left.png" alt="Open Contexts 侧边栏按自定义分组列出 Mac 窗口" width="188">
 
-左侧和右侧应用栏沿屏幕边缘居中排列。
+左右应用栏可选择顶部、居中或底部对齐。
 
 ### 底部应用栏
 
 ![Open Contexts 底部应用栏显示窗口图标与标题](docs/screenshots/sidebar-bottom.png)
 
-底部应用栏从左向右排列并整体居中。空间不足时，每个窗口项会平均缩小，以便在一行内显示全部窗口。
+底部应用栏从左向右排列并整体居中。空间不足时自动切换为紧凑图标，仍放不下时可以水平滚动。
 
 ### 窗口切换器
 
@@ -70,35 +79,22 @@ Open Contexts 复刻了 [Contexts](https://contexts.co/) 的应用栏和窗口�
 
 Open Contexts 目前不支持触控板切换手势。全屏行为仍需在更多真实环境中验证。可阅读 [Mac 窗口切换器对比](https://opencontexts.app/zh/compare/)，按自己的工作方式选择工具。
 
-## 在 macOS 上下载与安装
+## 试用本分支
 
-系统要求：macOS 13 或更高版本。macOS 13 等较旧版本尚未完成实机验证。
+需要 macOS 13 或更高版本。测试版使用临时签名，未经 Apple 公证，可能被系统拦截。也可按下文说明从源代码构建。
 
-1. 从[最新版本](https://github.com/zshnb/open-contexts/releases/latest)下载 Universal DMG。
-2. 打开 DMG，将 `OpenContexts.app` 拖入“应用程序”文件夹，然后从该文件夹启动应用。
-3. Open Contexts 启动后常驻菜单栏，不显示 Dock 图标或主窗口。点击菜单栏中的 Open Contexts 图标，选择“设置…”或“授予辅助功能权限…”。
-4. 按照提示前往“系统设置 → 隐私与安全性 → 辅助功能”，授权 Open Contexts；如果授权后功能没有立即生效，请退出并重新启动应用。
+1. 登录 GitHub，打开一次成功的 [Mac app checks](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) 运行记录。在 Artifacts 下下载 **OpenContexts-universal-adhoc**，解压后再解压其中的 `OpenContexts.zip`。
+2. 退出正在运行的 Open Contexts。两个版本共用偏好设置和分组数据。要切换回上游版本，建议先备份 `~/Library/Application Support/OpenContexts/groups.json`。
+3. 启动 `OpenContexts.app`，通过菜单栏图标打开设置，按提示授予辅助功能权限。更换临时签名版本时可能需要重新授权。
 
-辅助功能权限用于发现和切换窗口，以及接管快捷键。未授权或应用退出时，Open Contexts 不会接管 `⌘Tab`。应用更新后如果权限失效，请在辅助功能列表中移除 Open Contexts，再重新添加并授权。
-
-以后可随时点击菜单栏图标打开“设置…”，或选择“退出 OpenContexts”结束运行。如果隐藏了图标，从“应用程序”文件夹或聚焦搜索再次打开 Open Contexts 即可显示设置，重新显示图标后就能使用这些菜单项。
-
-安装了带更新功能的版本后，可从菜单栏选择“检查更新…”并在应用内安装新版本。已发布的 v0.2.1 不含更新器，需手动安装首个带 Sparkle 的 v0.3.0，此后才可在应用内升级。
-
-### macOS 提示应用无法打开
-
-未经 Developer ID 签名和 Apple 公证的构建可能被 Gatekeeper 拦截。确认安装包来自本仓库后，在终端执行：
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/OpenContexts.app"
-```
+应用内的更新源仍指向上游项目。若要保留本分支的功能，请使用本分支的构建或自行编译。
 
 ## 使用
 
 - `⌘Tab`：打开所有窗口切换器；继续按 `Tab` 或按 `↓` 向前选择，按 `⇧Tab` 或 `↑` 向后选择。
 - `Command + 反引号`：打开当前应用的窗口切换器。
-- 分组模式：打开切换器后，按 `←` 或 `→` 进入高亮窗口所属的分组。继续按住打开切换器时的修饰键，用 `Tab` 和 `⇧Tab` 在组内循环，用 `←` 和 `→` 切组，用 `⇧←` 或 `⇧→` 返回全局列表。在「设置 → 通用」选择默认视图，或在「设置 → 快捷键」录入一个用于进出分组模式的快捷键。
-  关闭「设置 → 通用 → 启用窗口切换器分组」会隐藏分组标签和入口，并停用分组模式快捷键。侧边栏仍可使用分组。
+- 分组模式：打开切换器后，按 `←` 或 `→` 进入高亮窗口所属的分组。继续按住打开切换器时的修饰键，用 `Tab` 和 `⇧Tab` 在组内循环，用 `←` 和 `→` 切组，用 `⇧←` 或 `⇧→` 返回全局列表。在「设置 → 视图」选择默认视图，或在「设置 → 快捷键」录入一个用于进出分组模式的快捷键。
+  关闭「设置 → 视图 → 窗口切换器 → 启用分组」会隐藏分组标签和入口，并停用分组模式快捷键。侧边栏仍可使用分组。
 - 搜索：打开切换器，按住修饰键输入应用名或窗口标题，松开即可切换。忽略大小写，匹配连续文本，支持空格组合搜索，如 `chr context`。`Backspace` 删除字符，删空后恢复窗口列表；无匹配时只关闭切换器。输入支持英文字母、数字和符号（可打印 ASCII）。中文应用名和标题可用不带声调的全拼匹配，如 `weixin` 或 `weix` 匹配“微信”；不支持首字母缩写（如 `wx`）和中文输入。
 - `Esc`：取消切换；松开快捷键中的任一修饰键，激活选中的窗口（默认松开 `⌘`）。
 - 自定义快捷键：在设置中点击相应快捷键，再按下 Command、Option 或 Control 与按键的组合。Shift 保留用于反向切换，Esc 取消录入。修改立即生效，重启后保留；点击“恢复默认”可恢复 `⌘Tab` 和 `Command + 反引号`。
@@ -107,7 +103,7 @@ xattr -dr com.apple.quarantine "/Applications/OpenContexts.app"
 - 右键分组标题：重命名或删除分组。
 - 拖动窗口：移入分组或调整顺序；拖动分组标题：调整分组顺序。
 - 菜单栏设置：选择应用栏位于左侧、右侧或底部，以及始终显示、靠近屏幕边缘时显示或关闭。左右侧可选择上方、居中或下方对齐。关闭应用栏后仍可使用键盘切换器，并可从菜单栏设置重新开启；设置重启后保留。
-- 显示内容：选择仅显示应用图标，或显示图标和窗口标题。底部栏空间不足时会平均缩小窗口项，在一行内显示全部窗口而不滚动。
+- 显示内容：选择仅显示应用图标，或显示图标和窗口标题。底部栏空间不足时显示紧凑图标，并支持水平滚动。
 - 侧边栏宽度：左右侧显示图标和标题时，可在设置中拖动滑块调整为 94–376 点，默认 188 点；即时生效，重启后保留。底部栏和仅图标模式保持原有宽度。
 
 测试时请先退出其他接管 `⌘Tab` 的工具，避免全局快捷键冲突。
@@ -119,7 +115,7 @@ xattr -dr com.apple.quarantine "/Applications/OpenContexts.app"
 没有 Apple 开发证书时，使用 ad-hoc 签名构建：
 
 ```sh
-git clone https://github.com/zshnb/open-contexts.git
+git clone https://github.com/dpinney/open-contexts.git
 cd open-contexts
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh
