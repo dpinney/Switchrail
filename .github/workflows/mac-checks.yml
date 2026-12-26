@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   earlier-macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -28,7 +28,7 @@ jobs:
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
           dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
   check:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
