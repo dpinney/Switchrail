@@ -15,6 +15,18 @@ permissions:
   contents: read
 
 jobs:
+  earlier-macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check the fallback material and panel behavior
+        run: |
+          swift test
+          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
+          dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
   check:
     runs-on: macos-26
     timeout-minutes: 15

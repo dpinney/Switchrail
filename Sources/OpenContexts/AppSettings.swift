@@ -99,7 +99,10 @@ final class AppSettings: ObservableObject {
     @Published private(set) var sidebarWidth: Double
     @Published private(set) var sidebarPreviewMode: WindowPreviewMode
     @Published private(set) var switcherPreviewMode: WindowPreviewMode
+    @Published private(set) var sidebarUsesSavedOrder: Bool
     @Published private(set) var switcherUsesSidebarOrder: Bool
+    @Published private(set) var sidebarShowsPins: Bool
+    @Published private(set) var switcherShowsPins: Bool
     @Published private(set) var showWindowlessApps: Bool
     @Published private(set) var showUngrouped: Bool
     @Published private(set) var showCreateGroup: Bool
@@ -110,6 +113,7 @@ final class AppSettings: ObservableObject {
     @Published private(set) var searchShortcut: KeyboardShortcut
     @Published private(set) var searchShortcutEnabled: Bool
     @Published private(set) var groupModeShortcut: KeyboardShortcut?
+    @Published private(set) var sidebarGroupsEnabled: Bool
     @Published private(set) var switcherGroupsEnabled: Bool
     @Published private(set) var startsInGroupMode: Bool
     @Published private(set) var hideMenuBarIcon: Bool
@@ -142,7 +146,11 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         sidebarPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "sidebarPreviewMode") ?? "") ?? .off
         switcherPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "switcherPreviewMode") ?? "") ?? .off
+        sidebarUsesSavedOrder = defaults.object(forKey: "sidebarUsesSavedOrder") as? Bool ?? true
         switcherUsesSidebarOrder = defaults.bool(forKey: "switcherUsesSidebarOrder")
+        sidebarShowsPins = defaults.object(forKey: "sidebarShowsPins") as? Bool ?? true
+        switcherShowsPins = defaults.object(forKey: "switcherShowsPins") as? Bool ?? true
+        sidebarGroupsEnabled = defaults.object(forKey: "sidebarGroupsEnabled") as? Bool ?? true
         switcherGroupsEnabled = defaults.object(forKey: "switcherGroupsEnabled") as? Bool ?? true
         startsInGroupMode = defaults.bool(forKey: "startsInGroupMode")
         showWindowsFromAllDesktops = defaults.object(forKey: "showWindowsFromAllDesktops") as? Bool ?? false
@@ -218,9 +226,24 @@ final class AppSettings: ObservableObject {
         defaults.set(mode.rawValue, forKey: "switcherPreviewMode")
     }
 
+    func setSidebarUsesSavedOrder(_ enabled: Bool) {
+        sidebarUsesSavedOrder = enabled
+        defaults.set(enabled, forKey: "sidebarUsesSavedOrder")
+    }
+
     func setSwitcherUsesSidebarOrder(_ enabled: Bool) {
         switcherUsesSidebarOrder = enabled
         defaults.set(enabled, forKey: "switcherUsesSidebarOrder")
+    }
+
+    func setSidebarShowsPins(_ show: Bool) {
+        sidebarShowsPins = show
+        defaults.set(show, forKey: "sidebarShowsPins")
+    }
+
+    func setSwitcherShowsPins(_ show: Bool) {
+        switcherShowsPins = show
+        defaults.set(show, forKey: "switcherShowsPins")
     }
 
     func setSidebarPosition(_ position: SidebarPosition) {
@@ -267,6 +290,11 @@ final class AppSettings: ObservableObject {
     func setShowWindowsFromAllDesktops(_ enabled: Bool) {
         showWindowsFromAllDesktops = enabled
         defaults.set(enabled, forKey: "showWindowsFromAllDesktops")
+    }
+
+    func setSidebarGroupsEnabled(_ enabled: Bool) {
+        sidebarGroupsEnabled = enabled
+        defaults.set(enabled, forKey: "sidebarGroupsEnabled")
     }
 
     func setSwitcherGroupsEnabled(_ enabled: Bool) {
@@ -343,19 +371,34 @@ final class AppSettings: ObservableObject {
         defer { defaults.removePersistentDomain(forName: suite) }
         let initial = AppSettings(defaults: defaults)
         guard initial.sidebarPreviewMode == .off, initial.switcherPreviewMode == .off,
-              !initial.switcherUsesSidebarOrder else { return false }
+              initial.sidebarUsesSavedOrder, !initial.switcherUsesSidebarOrder,
+              initial.sidebarGroupsEnabled, initial.switcherGroupsEnabled,
+              initial.sidebarShowsPins, initial.switcherShowsPins else { return false }
         initial.setSidebarPreviewMode(.snapshot)
         initial.setSwitcherPreviewMode(.live)
+        initial.setSidebarUsesSavedOrder(false)
         initial.setSwitcherUsesSidebarOrder(true)
+        initial.setSidebarGroupsEnabled(false)
+        initial.setSidebarShowsPins(false)
         let savedViews = AppSettings(defaults: defaults)
         guard savedViews.sidebarPreviewMode == .snapshot, savedViews.switcherPreviewMode == .live,
-              savedViews.switcherUsesSidebarOrder else { return false }
+              !savedViews.sidebarUsesSavedOrder, savedViews.switcherUsesSidebarOrder,
+              !savedViews.sidebarGroupsEnabled, savedViews.switcherGroupsEnabled,
+              !savedViews.sidebarShowsPins, savedViews.switcherShowsPins,
+              savedViews.showUngrouped, savedViews.showCreateGroup else { return false }
         defaults.set("invalid", forKey: "sidebarPreviewMode")
         defaults.set("invalid", forKey: "switcherPreviewMode")
+        initial.setSidebarUsesSavedOrder(true)
         initial.setSwitcherUsesSidebarOrder(false)
+        initial.setSidebarGroupsEnabled(true)
+        initial.setSidebarShowsPins(true)
+        initial.setSwitcherShowsPins(false)
         let fallbackViews = AppSettings(defaults: defaults)
         guard fallbackViews.sidebarPreviewMode == .off, fallbackViews.switcherPreviewMode == .off,
-              !fallbackViews.switcherUsesSidebarOrder else { return false }
+              fallbackViews.sidebarUsesSavedOrder, !fallbackViews.switcherUsesSidebarOrder,
+              fallbackViews.sidebarGroupsEnabled, fallbackViews.sidebarShowsPins,
+              !fallbackViews.switcherShowsPins else { return false }
+        initial.setSwitcherShowsPins(true)
         guard initial.switcherDisplayMode == .allDisplays else { return false }
         for mode in SwitcherDisplayMode.allCases {
             initial.setSwitcherDisplayMode(mode)
@@ -377,7 +420,8 @@ final class AppSettings: ObservableObject {
               AppSettings(defaults: defaults).groupModeShortcut == groupKey else { return false }
         initial.setSwitcherGroupsEnabled(false)
         let groupsDisabled = AppSettings(defaults: defaults)
-        guard !groupsDisabled.switcherGroupsEnabled, groupsDisabled.startsInGroupMode,
+        guard !groupsDisabled.switcherGroupsEnabled, groupsDisabled.sidebarGroupsEnabled,
+              groupsDisabled.startsInGroupMode,
               groupsDisabled.groupModeShortcut == groupKey else { return false }
         initial.setSwitcherGroupsEnabled(true)
         guard AppSettings(defaults: defaults).switcherGroupsEnabled else { return false }

@@ -87,6 +87,30 @@ final class SwitcherSessionTests: XCTestCase {
                                      startsInGroupMode: false, focusedID: nil, reverse: true))
     }
 
+    func testSidebarPresentationChangesNeverMoveWindowsBetweenGroups() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GroupStore(fileURL: directory.appendingPathComponent("groups.json"))
+        store.reconcile([a, b, c])
+        store.createGroup(name: "Web")
+        let web = try XCTUnwrap(store.groups.last?.id)
+        store.moveWindow(id: c.id, to: web)
+        let membership = store.groupIDsByWindowID
+        let recent = [b, c, a]
+        let other = GroupStore.ungroupedID
+        XCTAssertEqual(store.sidebarWindows(recent: recent, grouped: false, savedOrder: false), [other: recent])
+        XCTAssertEqual(store.sidebarWindows(recent: recent, grouped: false, savedOrder: true), [other: [a, b, c]])
+        XCTAssertEqual(store.sidebarWindows(recent: recent, grouped: true, savedOrder: false), [other: [b, a], web: [c]])
+        XCTAssertEqual(store.sidebarWindows(recent: recent, grouped: true, savedOrder: true), [other: [a, b], web: [c]])
+        store.reorderInGroup(id: b.id, flatOrder: ["b", "c", "a"])
+        XCTAssertEqual(store.groupIDsByWindowID, membership)
+        XCTAssertEqual(store.orderedWindowIDs, ["b", "a", "c"])
+        store.togglePin(id: a.id)
+        XCTAssertEqual(store.pinnedWindowIDs, ["a"])
+        store.togglePin(id: a.id)
+        XCTAssertTrue(store.pinnedWindowIDs.isEmpty)
+    }
+
     func testSavedOrderStepsRelativeToFocusAndWrapsWithoutGroupTabs() throws {
         func start(_ focus: String?, reverse: Bool = false) throws -> SwitcherSession {
             try XCTUnwrap(SwitcherSession(windows: [a, b, c], processID: nil, allSpaces: false,

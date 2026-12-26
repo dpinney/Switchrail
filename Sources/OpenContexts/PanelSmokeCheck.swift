@@ -122,6 +122,21 @@ enum PanelSmokeCheck {
                 }
             }
         }
+        for position in SidebarPosition.allCases {
+            sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(3))],
+                           alwaysVisible: true, fullscreen: false, showCreateGroup: false,
+                           position: position, showsHeaders: false, pins: [windows[0].id])
+            guard sidebar.smokeRowOrder == ["w:smoke-0", "w:smoke-1", "w:smoke-2"],
+                  !sidebar.smokeHasCreateGroupButton, sidebar.smokeEdgeTargetsAreValid else {
+                return fail("flat sidebar added a header or lost its edge")
+            }
+            sidebar.smokeBeginDrag()
+            sidebar.smokePreviewWindow(windows[2].id, at: sidebar.smokeRowCoordinates[0])
+            guard sidebar.smokeRowOrder == ["w:smoke-2", "w:smoke-0", "w:smoke-1"] else {
+                return fail("flat sidebar drag did not move the row")
+            }
+            sidebar.smokeEndDrag()
+        }
         let visibilityGroups = groups + [WindowGroup(id: "empty-group", name: "Empty")]
         sidebar.update(groups: visibilityGroups, windowsByGroup: [:],
                        alwaysVisible: true, fullscreen: false)

@@ -154,6 +154,8 @@ final class ShortcutController: ObservableObject {
     var onAction: ((SwitcherAction) -> Void)?
     var canBegin: ((Bool) -> Bool)?
     var canDismissSidebar: (() -> Bool)?
+    enum EditingState { case idle, menu, drag }
+    var editingState: (() -> EditingState)?
     private(set) var allWindowsShortcut = KeyboardShortcut.allWindows
     private(set) var currentAppShortcut = KeyboardShortcut.currentApp
     private(set) var sidebarShortcut: KeyboardShortcut? = .sidebar
@@ -318,6 +320,13 @@ final class ShortcutController: ObservableObject {
         }
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        if state.isSwitching {
+            switch editingState?() ?? .idle {
+            case .menu: return Unmanaged.passUnretained(event)
+            case .drag where keyCode != 53: return nil
+            default: break
+            }
+        }
         guard onAction != nil else { return Unmanaged.passUnretained(event) }
         let characters = state.isSwitching ? NSEvent(cgEvent: event).flatMap(Self.searchCharacters) : nil
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -640,6 +649,11 @@ final class ShortcutController: ObservableObject {
                   == .begin(currentAppOnly: false, reverse: false) && !searchState.isSearchSession,
                     "ordinary switching must clear search mode") else { return false }
 
+        _ = searchState.appendToSearch("doc")
+        searchState.keepOpenForEditing()
+        guard check(searchState.isSearchSession && searchState.heldModifiers.isEmpty
+                    && searchState.searchQuery == "doc" && searchState.finish(commit: false) == .cancel,
+                    "editing must keep the current query and survive modifier release") else { return false }
         let controller = ShortcutController()
         guard check(controller.searchShortcut == nil && controller.keyAction(keyCode: 49, flags: .maskAlternate) == nil,
                     "disabled search shortcut must pass through") else { return false }

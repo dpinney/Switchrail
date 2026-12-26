@@ -9,6 +9,8 @@ final class SwitcherEditor: NSObject {
     private let onBegin: (String) -> Void
     private let onEnd: () -> Void
     private(set) var sourceID: String?
+    private(set) var isShowingMenu = false
+    var visiblePins: Set<String> { settings.switcherShowsPins ? store.pinnedWindowIDs : [] }
 
     init(store: GroupStore, settings: AppSettings, onBegin: @escaping (String) -> Void,
          onEnd: @escaping () -> Void) {
@@ -20,15 +22,17 @@ final class SwitcherEditor: NSObject {
 
     func isPinned(_ id: String) -> Bool { store.isPinned(id: id) }
 
-    func begin(_ id: String) {
+    func begin(_ id: String, menu: Bool = false) {
         guard sourceID == nil else { return }
         sourceID = id
+        isShowingMenu = menu
         onBegin(id)
     }
 
     func finish() {
         guard sourceID != nil else { return }
         sourceID = nil
+        isShowingMenu = false
         onEnd()
     }
 

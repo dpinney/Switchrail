@@ -74,6 +74,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     && (!currentAppOnly || $0.processID == pid)
             }
         }
+        shortcuts.editingState = { [weak self] in
+            guard let editor = self?.switcherEditor, editor.sourceID != nil else { return .idle }
+            return editor.isShowingMenu ? .menu : .drag
+        }
         shortcuts.onAction = { [weak self] action in self?.handle(action) }
         shortcuts.canDismissSidebar = { [weak self] in
             self?.sidebars.values.contains(where: { $0.canDismissShortcut }) == true
@@ -148,6 +152,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func rebuildPanels() {
+        if switcherEditor.sourceID != nil { finishSwitcher(activating: nil) }
         sidebars.values.forEach { $0.close() }
         switchers.values.forEach { $0.close() }
         sidebars = [:]
@@ -162,10 +167,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 canCloseWindow: { [weak self] in self?.windowService.canClose($0) ?? false },
                 onCloseWindow: { [weak self] in self?.windowService.close($0) },
                 windowPinPosition: { [weak self] in self?.groupStore.pinPosition(id: $0) },
-                onTogglePin: { [weak self] in self?.groupStore.togglePin(id: $0) },
+                onTogglePin: { [weak self] id in
+                    guard let self else { return }
+                    if !self.groupStore.isPinned(id: id) { self.settings.setSidebarUsesSavedOrder(true) }
+                    self.groupStore.togglePin(id: id)
+                },
                 onMoveWindow: { [weak self] id, groupID, beforeID, order in
-                    self?.groupStore.moveWindow(id: id, to: groupID, before: beforeID,
-                                                visibleOrderByGroup: order)
+                    guard let self else { return }
+                    self.settings.setSidebarUsesSavedOrder(true)
+                    if self.settings.sidebarGroupsEnabled {
+                        self.groupStore.moveWindow(id: id, to: groupID, before: beforeID, visibleOrderByGroup: order)
+                    } else {
+                        self.groupStore.reorderInGroup(id: id, flatOrder: order[GroupStore.ungroupedID] ?? [])
+                    }
                 },
                 onMoveGroup: { [weak self] id, beforeID in
                     self?.groupStore.moveGroup(id: id, before: beforeID)
@@ -187,24 +201,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateSidebars() {
-        let windowsByGroup = Dictionary(uniqueKeysWithValues: groupStore.groups.map {
-            ($0.id, groupStore.windows(in: $0.id).filter(\.isOnCurrentSpace))
-        })
+        let grouped = settings.sidebarGroupsEnabled
+        let groups = grouped ? groupStore.groups : groupStore.groups.filter { $0.id == GroupStore.ungroupedID }
+        let windowsByGroup = groupStore.sidebarWindows(recent: windowService.windows, grouped: grouped,
+                                                       savedOrder: settings.sidebarUsesSavedOrder)
+        let pins = settings.sidebarShowsPins ? groupStore.pinnedWindowIDs : []
+
         for (id, panel) in sidebars {
             panel.update(
-                groups: groupStore.groups,
+                groups: groups,
                 windowsByGroup: windowsByGroup,
                 windowlessApps: settings.showWindowlessApps ? windowService.windowlessApps : [],
                 alwaysVisible: settings.sidebarMode == .always,
                 fullscreen: windowService.fullscreenScreenIDs.contains(id),
                 enabled: settings.sidebarMode != .hidden,
-                showUngrouped: settings.showUngrouped,
-                showCreateGroup: settings.showCreateGroup,
+                showUngrouped: !grouped || settings.showUngrouped,
+                showCreateGroup: grouped && settings.showCreateGroup,
                 verticalAlignment: settings.sidebarVerticalAlignment,
                 sidebarWidth: CGFloat(settings.sidebarWidth),
                 position: settings.sidebarPosition,
                 itemDisplayMode: settings.sidebarItemDisplayMode,
-                language: settings.language, previewMode: settings.sidebarPreviewMode
+                language: settings.language, previewMode: settings.sidebarPreviewMode,
+                showsHeaders: grouped, pins: pins
             )
             panel.updateBadges(windowService.appBadges)
             panel.updateFocusedWindow(windowService.focusedWindowID)

@@ -219,20 +219,20 @@ struct SettingsView: View {
                 Divider()
                 GridRow {
                     Text(L10n.text("Window order", language: language))
-                    Text(L10n.text("Saved order", language: language))
-                    Picker(L10n.text("Switcher order", language: language), selection: Binding(
+                    orderPicker("Sidebar order", selection: Binding(
+                        get: { settings.sidebarUsesSavedOrder }, set: settings.setSidebarUsesSavedOrder
+                    ))
+                    orderPicker("Switcher order", selection: Binding(
                         get: { settings.switcherUsesSidebarOrder }, set: settings.setSwitcherUsesSidebarOrder
-                    )) {
-                        Text(L10n.text("Most recent first", language: language)).tag(false)
-                        Text(L10n.text("Saved order", language: language)).tag(true)
-                    }
-                    .labelsHidden()
+                    ))
                 }
                 GridRow(alignment: .firstTextBaseline) {
                     Text(L10n.text("Groups", language: language))
-                    Text(L10n.text("Always on", language: language))
+                    viewToggle("Enable groups", in: "Sidebar", isOn: Binding(
+                        get: { settings.sidebarGroupsEnabled }, set: settings.setSidebarGroupsEnabled
+                    ))
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle(L10n.text("Enable groups", language: language), isOn: Binding(
+                        viewToggle("Enable groups", in: "Window switcher", isOn: Binding(
                             get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
                         ))
                         Toggle(L10n.text("Start in group mode", language: language), isOn: Binding(
@@ -240,7 +240,15 @@ struct SettingsView: View {
                         ))
                         .disabled(!settings.switcherGroupsEnabled)
                     }
-                    .toggleStyle(.checkbox)
+                }
+                GridRow {
+                    Text(L10n.text("Pins", language: language))
+                    viewToggle("Show pin icons", in: "Sidebar", isOn: Binding(
+                        get: { settings.sidebarShowsPins }, set: settings.setSidebarShowsPins
+                    ))
+                    viewToggle("Show pin icons", in: "Window switcher", isOn: Binding(
+                        get: { settings.switcherShowsPins }, set: settings.setSwitcherShowsPins
+                    ))
                 }
                 if #available(macOS 14.0, *) {
                     GridRow {
@@ -254,7 +262,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            Text(L10n.text("Drag in either view to reorder windows within a group. Right-click a window to pin it. Both views share pins and saved order.", language: language))
+            .toggleStyle(.checkbox)
+            Text(L10n.text("Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order.", language: language))
                 .foregroundStyle(.secondary)
             Divider()
             if #available(macOS 14.0, *) {
@@ -272,6 +281,21 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func orderPicker(_ title: String, selection: Binding<Bool>) -> some View {
+        Picker(L10n.text(title, language: language), selection: selection) {
+            Text(L10n.text("Most recent first", language: language)).tag(false)
+            Text(L10n.text("Saved order", language: language)).tag(true)
+        }
+        .labelsHidden()
+    }
+
+    private func viewToggle(_ label: String, in view: String, isOn: Binding<Bool>) -> some View {
+        let title = L10n.text(label, language: language)
+        let context = L10n.text(view, language: language)
+        return Toggle(title, isOn: isOn)
+            .accessibilityLabel(Text("\(context), \(title)"))
     }
 
     private func previewPicker(_ title: String, selection: Binding<WindowPreviewMode>) -> some View {
@@ -361,11 +385,17 @@ struct SettingsView: View {
                     Toggle(L10n.text("Show Ungrouped (hidden when empty)", language: language), isOn: Binding(
                         get: { settings.showUngrouped }, set: settings.setShowUngrouped
                     ))
-                    Toggle(L10n.text("Show apps without windows", language: language), isOn: Binding(
-                        get: { settings.showWindowlessApps }, set: settings.setShowWindowlessApps
-                    ))
+                    .disabled(!settings.sidebarGroupsEnabled)
                     Toggle(L10n.text("Show New Group button", language: language), isOn: Binding(
                         get: { settings.showCreateGroup }, set: settings.setShowCreateGroup
+                    ))
+                    .disabled(!settings.sidebarGroupsEnabled)
+                    if !settings.sidebarGroupsEnabled {
+                        Button(L10n.text("Manage sidebar groups in Views", language: language)) { page = .views }
+                            .buttonStyle(.link)
+                    }
+                    Toggle(L10n.text("Show apps without windows", language: language), isOn: Binding(
+                        get: { settings.showWindowlessApps }, set: settings.setShowWindowlessApps
                     ))
                 }
                 .toggleStyle(.checkbox)

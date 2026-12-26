@@ -127,6 +127,32 @@ public final class GroupStore: ObservableObject {
         groups.flatMap { windows(in: $0.id).map(\.id) }
     }
 
+    public var pinnedWindowIDs: Set<String> {
+        let pinned = Set(windowsByGroup.values.joined().filter { $0.pinnedPosition != nil }.map(\.id))
+        return Set(savedIDByWindowID.compactMap { pinned.contains($0.value) ? $0.key : nil })
+    }
+
+    /// Group headings and order are presentation choices. Turning either off never edits the store.
+    public func sidebarWindows(recent: [WindowInfo], grouped: Bool, savedOrder: Bool) -> [String: [WindowInfo]] {
+        let ordered = savedOrder ? groups.flatMap { windows(in: $0.id) } : recent
+        let current = ordered.filter(\.isOnCurrentSpace)
+        guard grouped else { return [Self.ungroupedID: current] }
+        let membership = groupIDsByWindowID
+        return Dictionary(grouping: current) { membership[$0.id] ?? Self.ungroupedID }
+    }
+
+    /// A flat view has no group drop zones. Keep the original membership and use
+    /// the next visible sibling as the anchor, ignoring neighbors in other groups.
+    public func reorderInGroup(id: String, flatOrder: [String]) {
+        guard let index = flatOrder.firstIndex(of: id), activeWindows[id] != nil else { return }
+        let membership = groupIDsByWindowID
+        let group = membership[id] ?? Self.ungroupedID
+        let before = flatOrder.dropFirst(index + 1).first {
+            (membership[$0] ?? Self.ungroupedID) == group && activeWindows[$0] != nil
+        }
+        moveWindow(id: id, to: group, before: before)
+    }
+
     public func windows(in groupID: String) -> [WindowInfo] {
         guard groups.contains(where: { $0.id == groupID }) else { return [] }
         let windowIDBySavedID = Dictionary(uniqueKeysWithValues: savedIDByWindowID.map { ($0.value, $0.key) })

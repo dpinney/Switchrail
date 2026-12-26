@@ -217,6 +217,7 @@ final class SwitcherPanel: NSPanel {
             $0.removeFromSuperview()
         }
 
+        let pins = editor?.visiblePins ?? []
         var selectedRow: SwitcherRow?
         var sectionCount = 0
         var previousSpaceID: UInt64?
@@ -249,7 +250,7 @@ final class SwitcherPanel: NSPanel {
             previousSpaceID = window.space?.id
             let row = SwitcherRow(
                 match: match, selected: index == selectedIndex, previewMode: previewMode,
-                editor: editor, canReorder: query.isEmpty, language: language,
+                editor: editor, pinned: pins.contains(window.id), canReorder: query.isEmpty, language: language,
                 groupName: scope?.selectedID == nil ? scope?.windowGroupNames[window.id] : nil,
                 onPointerMove: { [weak self] pointer in
                     guard self?.editor?.sourceID == nil, self?.canHover(at: pointer) == true else { return }
@@ -491,7 +492,7 @@ private final class SwitcherRow: NSButton {
     private var trackingArea: NSTrackingArea?
 
     init(match: WindowSearch.Match, selected: Bool, previewMode: WindowPreviewMode,
-         editor: SwitcherEditor?, canReorder: Bool, language: AppLanguage, groupName: String? = nil,
+         editor: SwitcherEditor?, pinned: Bool, canReorder: Bool, language: AppLanguage, groupName: String? = nil,
          onPointerMove: @escaping (NSPoint) -> Void,
          action: @escaping () -> Void) {
         let window = match.window
@@ -539,7 +540,6 @@ private final class SwitcherRow: NSButton {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
-        let pinned = editor?.isPinned(window.id) == true
         if pinned {
             let pin = NSImageView()
             pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
@@ -600,7 +600,7 @@ private final class SwitcherRow: NSButton {
 
     override func rightMouseDown(with event: NSEvent) {
         guard let editor else { super.rightMouseDown(with: event); return }
-        editor.begin(record.id)
+        editor.begin(record.id, menu: true)
         defer { editor.finish() }
         NSMenu.popUpContextMenu(editor.menu(for: record.id), with: event, for: self)
     }

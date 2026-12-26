@@ -53,6 +53,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var renderedPosition: SidebarPosition = .right
     private var renderedItemDisplayMode: SidebarItemDisplayMode = .iconAndTitle
     private var previewMode: WindowPreviewMode = .off
+    private var showsHeaders = true
+    private var pins: Set<String> = []
     private var renderedLanguage: AppLanguage = .system
     private var naturalContentHeight: CGFloat = 52
     private var naturalContentWidth: CGFloat = 52
@@ -82,6 +84,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let itemDisplayMode: SidebarItemDisplayMode
         let language: AppLanguage
         let previewMode: WindowPreviewMode
+        let showsHeaders: Bool
+        let pins: Set<String>
     }
 
     private enum SidebarDrop: Equatable {
@@ -197,7 +201,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 sidebarWidth: CGFloat = CGFloat(AppSettings.defaultSidebarWidth),
                 position: SidebarPosition = .right,
                 itemDisplayMode: SidebarItemDisplayMode = .iconAndTitle,
-                language: AppLanguage = .system, previewMode: WindowPreviewMode = .off) {
+                language: AppLanguage = .system, previewMode: WindowPreviewMode = .off,
+                showsHeaders: Bool = true, pins: Set<String> = []) {
         let presentationChanged = self.alwaysVisible != alwaysVisible || self.fullscreen != fullscreen
             || self.enabled != enabled || self.verticalAlignment != verticalAlignment
             || self.sidebarWidth != sidebarWidth
@@ -222,7 +227,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                                  verticalAlignment: verticalAlignment,
                                                  sidebarWidth: sidebarWidth,
                                                  position: position, itemDisplayMode: itemDisplayMode,
-                                                 language: language, previewMode: previewMode)
+                                                 language: language, previewMode: previewMode,
+                                                 showsHeaders: showsHeaders, pins: pins)
             layoutPanel()
             return
         }
@@ -231,7 +237,9 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         self.sidebarWidth = sidebarWidth
         self.verticalAlignment = verticalAlignment
         let groupVisibilityChanged = self.showUngrouped != showUngrouped
-            || self.showCreateGroup != showCreateGroup
+            || self.showCreateGroup != showCreateGroup || self.showsHeaders != showsHeaders || self.pins != pins
+        self.showsHeaders = showsHeaders
+        self.pins = pins
         self.showUngrouped = showUngrouped
         self.showCreateGroup = showCreateGroup
         self.itemDisplayMode = itemDisplayMode
@@ -284,31 +292,33 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             constrainSidebarItem(button)
         }
         for group in visibleGroups {
-            let header = SidebarItemView(
-                title: group.id == GroupStore.ungroupedID
-                    ? L10n.text("Ungrouped", language: language) : group.name,
-                bottom: position == .bottom,
-                style: .group(id: group.id),
-                onClick: nil,
-                onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
-            )
-            if group.id == GroupStore.ungroupedID, showCreateGroup {
-                header.installCreateButton(makeCreateButton(compact: true), on: position,
-                                           iconOnly: itemDisplayMode == .icon)
-            } else if group.id != GroupStore.ungroupedID {
-                let menu = NSMenu()
-                let rename = NSMenuItem(title: L10n.text("Rename", language: language), action: #selector(renameGroup(_:)), keyEquivalent: "")
-                rename.target = self
-                rename.representedObject = group.id
-                let delete = NSMenuItem(title: L10n.text("Delete Group", language: language), action: #selector(deleteGroup(_:)), keyEquivalent: "")
-                delete.target = self
-                delete.representedObject = group.id
-                menu.items = [rename, delete]
-                menu.delegate = self
-                header.menu = menu
+            if showsHeaders {
+                let header = SidebarItemView(
+                    title: group.id == GroupStore.ungroupedID
+                        ? L10n.text("Ungrouped", language: language) : group.name,
+                    bottom: position == .bottom,
+                    style: .group(id: group.id),
+                    onClick: nil,
+                    onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
+                )
+                if group.id == GroupStore.ungroupedID, showCreateGroup {
+                    header.installCreateButton(makeCreateButton(compact: true), on: position,
+                                               iconOnly: itemDisplayMode == .icon)
+                } else if group.id != GroupStore.ungroupedID {
+                    let menu = NSMenu()
+                    let rename = NSMenuItem(title: L10n.text("Rename", language: language), action: #selector(renameGroup(_:)), keyEquivalent: "")
+                    rename.target = self
+                    rename.representedObject = group.id
+                    let delete = NSMenuItem(title: L10n.text("Delete Group", language: language), action: #selector(deleteGroup(_:)), keyEquivalent: "")
+                    delete.target = self
+                    delete.representedObject = group.id
+                    menu.items = [rename, delete]
+                    menu.delegate = self
+                    header.menu = menu
+                }
+                stack.addArrangedSubview(header)
+                constrainSidebarItem(header)
             }
-            stack.addArrangedSubview(header)
-            constrainSidebarItem(header)
 
             for window in windowsByGroup[group.id, default: []] {
                 let iconKey = applicationIconKey(for: window)
@@ -323,7 +333,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     badge: renderedBadges[window.appID],
                     showsTitle: itemDisplayMode == .iconAndTitle,
                     bottom: position == .bottom, appName: window.appName,
-                    previewWindow: window, previewMode: previewMode,
+                    previewWindow: window, previewMode: previewMode, pinned: pins.contains(window.id),
                     style: .window(id: window.id, groupID: group.id),
                     onClick: { [weak self] in self?.onActivate(window.id) },
                     onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
@@ -638,7 +648,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             alwaysVisible: alwaysVisible, fullscreen: fullscreen,
             enabled: enabled, showUngrouped: showUngrouped, showCreateGroup: showCreateGroup,
             verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth, position: position,
-            itemDisplayMode: itemDisplayMode, language: language, previewMode: previewMode
+            itemDisplayMode: itemDisplayMode, language: language, previewMode: previewMode,
+            showsHeaders: showsHeaders, pins: pins
         )
         self.pendingUpdate = nil
         previewDrop = nil
@@ -651,7 +662,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                showCreateGroup: next.showCreateGroup, verticalAlignment: next.verticalAlignment,
                sidebarWidth: next.sidebarWidth,
                position: next.position, itemDisplayMode: next.itemDisplayMode,
-               language: next.language, previewMode: next.previewMode)
+               language: next.language, previewMode: next.previewMode,
+               showsHeaders: next.showsHeaders, pins: next.pins)
     }
 
     private func restorePreviewOrder() {
@@ -701,6 +713,9 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private func visibleWindowIDs(in groupID: String) -> [String] {
         let rows = groupRows
+        if !showsHeaders {
+            return rows.compactMap { if case .window(let id, _) = $0.style { return id }; return nil }
+        }
         guard let header = rows.firstIndex(where: {
             if case .group(let id) = $0.style { return id == groupID }
             return false
@@ -748,7 +763,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private func windowDestination(at coordinate: CGFloat) -> (groupID: String, beforeWindowID: String?)? {
         let rows = groupRows
-        var currentGroup: String?
+        var currentGroup: String? = showsHeaders ? nil : GroupStore.ungroupedID
         for (index, row) in rows.enumerated() {
             let nextID = rows.dropFirst(index + 1).first.flatMap { row -> String? in
                 if case .window(let id, _) = row.style { return id }
@@ -810,10 +825,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 return false
             }) else { return }
             rows.removeAll { $0 === source }
-            guard let groupIndex = rows.firstIndex(where: {
+            let groupIndex = rows.firstIndex(where: {
                 if case .group(let rowID) = $0.style { return rowID == groupID }
                 return false
-            }) else { return }
+            })
+            guard !showsHeaders || groupIndex != nil else { return }
             let insertionIndex: Int
             if let beforeWindowID,
                let index = rows.firstIndex(where: {
@@ -822,7 +838,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                }) {
                 insertionIndex = index
             } else {
-                insertionIndex = rows[(groupIndex + 1)...].firstIndex(where: {
+                insertionIndex = rows.dropFirst((groupIndex ?? -1) + 1).firstIndex(where: {
                     if case .group = $0.style { return true }
                     return false
                 }) ?? rows.endIndex
@@ -1341,7 +1357,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     init(title: String, icon: NSImage? = nil, iconKey: String? = nil,
          badgeKey: String? = nil, badge: String? = nil,
          showsTitle: Bool = true, bottom: Bool = false, appName: String? = nil,
-         previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off,
+         previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off, pinned: Bool = false,
          style: Style, onClick: (() -> Void)?,
          onDraggingChanged: @escaping (Bool) -> Void = { _ in }) {
         let hasPreview = previewMode != .off && previewWindow != nil
@@ -1423,6 +1439,19 @@ private final class SidebarItemView: NSView, NSDraggingSource {
                     thumbnail.centerYAnchor.constraint(equalTo: imageView.centerYAnchor),
                     thumbnail.widthAnchor.constraint(equalTo: imageView.widthAnchor),
                     thumbnail.heightAnchor.constraint(equalTo: imageView.heightAnchor)
+                ]
+            }
+            if pinned {
+                let pin = NSImageView()
+                pin.image = NSImage(systemSymbolName: "pin.circle.fill", accessibilityDescription: nil)
+                pin.symbolConfiguration = .init(paletteColors: [.white, appAccentColor])
+                pin.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(pin)
+                constraints += [
+                    pin.widthAnchor.constraint(equalToConstant: 12),
+                    pin.heightAnchor.constraint(equalToConstant: 12),
+                    pin.centerXAnchor.constraint(equalTo: imageView.leadingAnchor, constant: 3),
+                    pin.bottomAnchor.constraint(equalTo: imageView.bottomAnchor, constant: 2)
                 ]
             }
             let badgeLabel = BadgeLabel(labelWithString: "")
