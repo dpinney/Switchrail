@@ -152,7 +152,7 @@ final class AppSettings: ObservableObject {
         sidebarMode = SidebarVisibilityMode(rawValue: defaults.string(forKey: "sidebarMode") ?? "") ?? .always
         sidebarVerticalAlignment = SidebarVerticalAlignment(
             rawValue: defaults.string(forKey: "sidebarVerticalAlignment") ?? ""
-        ) ?? .center
+        ) ?? .bottom
         showWindowlessApps = defaults.object(forKey: "showWindowlessApps") as? Bool ?? true
         showUngrouped = defaults.object(forKey: "showUngrouped") as? Bool ?? true
         showCreateGroup = defaults.object(forKey: "showCreateGroup") as? Bool ?? true
@@ -345,7 +345,7 @@ final class AppSettings: ObservableObject {
         guard AppSettings(defaults: defaults).showWindowsFromAllDesktops else { return false }
         initial.setShowWindowsFromAllDesktops(false)
         guard !AppSettings(defaults: defaults).showWindowsFromAllDesktops else { return false }
-        guard initial.sidebarMode == .always, initial.sidebarVerticalAlignment == .center,
+        guard initial.sidebarMode == .always, initial.sidebarVerticalAlignment == .bottom,
               initial.showUngrouped, initial.showCreateGroup, initial.showWindowlessApps,
               initial.sidebarWidth == Self.defaultSidebarWidth else { return false }
         for width in [Self.sidebarWidthRange.lowerBound, Self.defaultSidebarWidth, Self.sidebarWidthRange.upperBound] {
@@ -377,7 +377,7 @@ final class AppSettings: ObservableObject {
         guard AppSettings(defaults: defaults).sidebarVerticalAlignment == .bottom else { return false }
         defaults.set("invalid", forKey: "sidebarVerticalAlignment")
         defaults.set("invalid", forKey: "sidebarMode")
-        guard AppSettings(defaults: defaults).sidebarVerticalAlignment == .center,
+        guard AppSettings(defaults: defaults).sidebarVerticalAlignment == .bottom,
               AppSettings(defaults: defaults).sidebarMode == .always else { return false }
         defaults.set(16, forKey: "allWindowsKeyCode")
         defaults.set(17, forKey: "currentAppKeyCode")

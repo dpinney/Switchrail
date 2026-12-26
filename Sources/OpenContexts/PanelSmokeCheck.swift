@@ -40,7 +40,7 @@ enum PanelSmokeCheck {
         let app = RunningApp(processID: 12345, appID: "test.editor", name: "Editor")
         sidebar.update(groups: groups, windowsByGroup: [:], windowlessApps: [app],
                        alwaysVisible: true, fullscreen: false, showUngrouped: false, showCreateGroup: false)
-        guard sidebar.isVisible, sidebar.smokeRowOrder == ["apps", "app:12345"],
+        guard sidebar.isVisible, sidebar.smokeEdgeTargetsAreValid, sidebar.smokeRowOrder == ["apps", "app:12345"],
               sidebar.smokePressApplication(), reopened == [app] else {
             return fail("windowless app could not be reopened from its own section")
         }
@@ -48,7 +48,7 @@ enum PanelSmokeCheck {
                        windowlessApps: [app], alwaysVisible: true, fullscreen: false,
                        position: .bottom, itemDisplayMode: .icon)
         sidebar.contentView?.layoutSubtreeIfNeeded()
-        guard sidebar.smokeBottomItemsFit(windowCount: 2, maximumWindowWidth: 32) else {
+        guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeBottomItemsFit(windowCount: 2, maximumWindowWidth: 44) else {
             return fail("windowless app did not fit the bottom icon bar")
         }
         sidebar.smokeBeginDrag()
@@ -82,6 +82,10 @@ enum PanelSmokeCheck {
                 sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(3))],
                                alwaysVisible: true, fullscreen: false, position: position,
                                itemDisplayMode: displayMode)
+                guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeRowsAreCompact else {
+                    sidebar.close()
+                    return fail("edge click or header button missed in \(displayMode): \(sidebar.smokeLayoutDescription)")
+                }
                 sidebar.updateFocusedWindow(windows[0].id)
                 let identity = sidebar.smokeWindowIdentity(windows[0].id)
                 guard sidebar.smokeSelectedWindowIDs == [windows[0].id], sidebar.smokeRowHoverAppearanceIsValid else {
@@ -113,14 +117,14 @@ enum PanelSmokeCheck {
         let visibilityGroups = groups + [WindowGroup(id: "empty-group", name: "Empty")]
         sidebar.update(groups: visibilityGroups, windowsByGroup: [:],
                        alwaysVisible: true, fullscreen: false)
-        guard sidebar.smokeRowOrder == ["g:empty-group"], sidebar.smokeHasCreateGroupButton else {
+        guard sidebar.smokeRowOrder == ["g:empty-group"], sidebar.smokeHasCreateGroupButton, sidebar.smokeEdgeTargetsAreValid else {
             sidebar.close()
             return fail("empty Ungrouped was not hidden or custom empty group was lost")
         }
         sidebar.update(groups: visibilityGroups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                        alwaysVisible: true, fullscreen: false, showUngrouped: false, showCreateGroup: false)
         guard sidebar.smokeRowOrder == ["g:empty-group"], !sidebar.smokeHasCreateGroupButton,
-              abs(sidebar.smokeNaturalContentHeight - 56) < 1 else {
+              abs(sidebar.smokeNaturalContentHeight - 32) < 1 else {
             sidebar.close()
             return fail("group visibility settings did not update rows and height")
         }
@@ -129,7 +133,7 @@ enum PanelSmokeCheck {
                        alwaysVisible: true, fullscreen: false)
         sidebar.smokeEndDrag()
         guard sidebar.smokeRowOrder == ["g:\(GroupStore.ungroupedID)", "w:\(windows[0].id)"],
-              sidebar.smokeHasCreateGroupButton else {
+              sidebar.smokeHasCreateGroupButton, sidebar.smokeEdgeTargetsAreValid else {
             sidebar.close()
             return fail("group visibility update during drag was not applied")
         }
@@ -213,7 +217,8 @@ enum PanelSmokeCheck {
                             return fail("sidebar vertical alignment mismatch")
                         }
                         sidebar.smokeUpdateHover(pointer: CGPoint(x: frames.edge.midX, y: frames.edge.midY), now: 0)
-                        guard sidebar.isVisible, abs(sidebar.frame.minY - expectedY) < 1 else {
+                        guard sidebar.isVisible, abs(sidebar.frame.minY - expectedY) < 1,
+                              count > 1 || sidebar.smokeEdgeTargetsAreValid else {
                             sidebar.close()
                             return fail("aligned sidebar did not expand at its edge")
                         }
@@ -381,7 +386,7 @@ enum PanelSmokeCheck {
                                alwaysVisible: true, fullscreen: false, sidebarWidth: narrower, position: position)
                 guard edgeFrame(sidebar.frame, in: area, position: position, width: narrower),
                       sidebar.smokePositionLayoutIsValid,
-                      sidebar.smokeWindowWidthIs(narrower - 8),
+                      sidebar.smokeWindowWidthIs(narrower), sidebar.smokeEdgeTargetsAreValid,
                       sidebar.smokeWindowIdentity(windows[0].id) == rowIdentity else {
                     sidebar.close()
                     return fail("sidebar live resize mismatch: \(sidebar.smokeLayoutDescription)")
@@ -419,9 +424,9 @@ enum PanelSmokeCheck {
         sidebar.contentView?.layoutSubtreeIfNeeded()
         guard sidebar.smokePositionLayoutIsValid, sidebar.smokeTitleVisibilityIsValid,
               sidebar.smokeWindowMenusAreValid(windowIDs: [windows[0].id]),
-              sidebar.smokeWindowItemsAreValid(showsTitle: false, maximumWidth: 32),
-              sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 32),
-              sidebar.smokeWindowWidthIs(32),
+              sidebar.smokeWindowItemsAreValid(showsTitle: false, maximumWidth: 44),
+              sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 44),
+              sidebar.smokeWindowWidthIs(44),
               sidebar.frame.width < area.width,
               abs(sidebar.frame.midX - area.midX) < 1,
               sidebar.frame.minX >= area.minX, sidebar.frame.maxX <= area.maxX,
@@ -433,9 +438,10 @@ enum PanelSmokeCheck {
                        alwaysVisible: true, fullscreen: false, position: .bottom,
                        itemDisplayMode: .iconAndTitle)
         sidebar.contentView?.layoutSubtreeIfNeeded()
-        guard sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 188),
+        guard sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 240),
+              sidebar.smokeShowsAppNames, sidebar.smokeEdgeTargetsAreValid,
               sidebar.smokeWindowMenusAreValid(windowIDs: [windows[0].id]),
-              sidebar.smokeWindowWidthIs(188), sidebar.frame.width < area.width,
+              sidebar.smokeWindowWidthIs(240), sidebar.frame.width < area.width,
               abs(sidebar.frame.midX - area.midX) < 1 else {
             sidebar.close()
             return fail("sidebar bottom compact title layout mismatch: \(sidebar.smokeLayoutDescription)")
@@ -445,7 +451,7 @@ enum PanelSmokeCheck {
                       CGFloat(AppSettings.sidebarWidthRange.upperBound)] {
             sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                            alwaysVisible: true, fullscreen: false, sidebarWidth: width, position: .bottom)
-            guard sidebar.frame.approximatelyEquals(originalBottomFrame), sidebar.smokeWindowWidthIs(188) else {
+            guard sidebar.frame.approximatelyEquals(originalBottomFrame), sidebar.smokeWindowWidthIs(240) else {
                 sidebar.close()
                 return fail("sidebar width affected bottom layout")
             }
@@ -462,15 +468,13 @@ enum PanelSmokeCheck {
                            alwaysVisible: true, fullscreen: false, position: .bottom,
                            itemDisplayMode: mode)
             sidebar.contentView?.layoutSubtreeIfNeeded()
-            let showsTitle = mode == .iconAndTitle
-            let maximumWidth: CGFloat = showsTitle ? 188 : 32
+            let overflows = area.width < CGFloat(36 * windows.count + 44 * bottomGroups.count)
             guard sidebar.smokePositionLayoutIsValid, sidebar.smokeTitleVisibilityIsValid,
-                  sidebar.smokeWindowItemsAreValid(showsTitle: showsTitle,
-                                                   maximumWidth: maximumWidth),
-                  sidebar.smokeBottomItemsFit(windowCount: windows.count,
-                                              maximumWindowWidth: maximumWidth),
-                  !sidebar.smokeHasOverflow,
-                  abs(sidebar.frame.width - area.width) < 1,
+                  sidebar.smokeWindowItemsAreValid(showsTitle: false, maximumWidth: 44),
+                  sidebar.smokeBottomItemsFit(windowCount: windows.count, maximumWindowWidth: 44),
+                  sidebar.smokeHasOverflow == overflows,
+                  sidebar.smokeScrollLastWindowIntoView(),
+                  !overflows || abs(sidebar.frame.width - area.width) < 1,
                   abs(sidebar.frame.midX - area.midX) < 1,
                   sidebar.frame.minX >= area.minX, sidebar.frame.maxX <= area.maxX,
                   sidebar.frame.minY >= area.minY, sidebar.frame.maxY <= area.maxY else {

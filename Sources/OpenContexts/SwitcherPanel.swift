@@ -61,14 +61,7 @@ final class SwitcherPanel: NSPanel {
         hasShadow = true
         hidesOnDeactivate = false
 
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.appearance = NSAppearance(named: .aqua)
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 10
-        background.layer?.masksToBounds = true
+        let background = NSView()
 
         let header = NSView()
         let searchIcon = NSImageView()
@@ -175,7 +168,7 @@ final class SwitcherPanel: NSPanel {
             scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor),
             stack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
         ])
-        contentView = background
+        contentView = panelSurface(content: background, fallback: .popover, radius: 18)
         acceptsMouseMovedEvents = true
     }
 
@@ -548,7 +541,9 @@ private final class SwitcherRow: NSButton {
         target = self
         self.action = #selector(invoke)
         heightAnchor.constraint(equalToConstant: Self.height).isActive = true
-        setAccessibilityLabel([window.appName, window.displayTitle, groupName].compactMap { $0 }.joined(separator: ", "))
+        setAccessibilitySelected(selected)
+        let detail = window.displayTitle == window.appName ? nil : window.displayTitle
+        setAccessibilityLabel([window.appName, detail, groupName].compactMap { $0 }.joined(separator: ", "))
     }
 
     required init?(coder: NSCoder) { nil }

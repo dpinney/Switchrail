@@ -11,8 +11,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var sidebarWidth = CGFloat(AppSettings.defaultSidebarWidth)
     private let edgeWidth: CGFloat = 8
     private let rootView = NSView()
-    private let effect = NSVisualEffectView()
-    private let scroll = NSScrollView()
+    private let effect = NSView()
+    private let scroll = SidebarScrollView()
+    private let materialContent = NSView()
+    private lazy var material = panelSurface(content: materialContent, fallback: .sidebar, radius: 14)
+    private var materialConstraints: [NSLayoutConstraint] = []
+    private weak var createButton: CallbackButton?
     private let stack = SidebarStackView()
     private let onReopen: (RunningApp) -> Void
     private let onActivate: (String) -> Void
@@ -114,13 +118,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         hasShadow = true
         hidesOnDeactivate = false
 
-        effect.material = .sidebar
-        effect.blendingMode = .behindWindow
-        effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 10
+        effect.layer?.cornerRadius = 14
+        effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
         effect.translatesAutoresizingMaskIntoConstraints = false
+        material.translatesAutoresizingMaskIntoConstraints = false
 
         scroll.drawsBackground = false
         scroll.scrollerStyle = .overlay
@@ -131,7 +134,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.onDraggingUpdated = { [weak self] in self?.updateDragPreview($0) ?? [] }
         stack.onPerformDrag = { [weak self] in self?.performDrop($0) ?? false }
@@ -141,7 +143,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         scroll.documentView = stack
 
         rootView.addSubview(effect)
-        effect.addSubview(scroll)
+        effect.addSubview(material)
+        materialContent.addSubview(scroll)
         contentView = rootView
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
@@ -259,6 +262,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         iconCache = iconCache.filter { activeIconKeys.contains($0.key) }
         NSLayoutConstraint.deactivate(bottomItemWidthConstraints)
         bottomItemWidthConstraints = []
+        createButton = nil
         stack.arrangedSubviews.forEach {
             stack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -269,15 +273,25 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 || (showUngrouped && !windowsByGroup[$0.id, default: []].isEmpty)
         }
         hasVisibleContent = !visibleGroups.isEmpty || !windowlessApps.isEmpty || showCreateGroup
+        let standaloneCreate = showCreateGroup && !visibleGroups.contains { $0.id == GroupStore.ungroupedID }
+        if standaloneCreate {
+            let button = makeCreateButton(compact: position == .bottom || itemDisplayMode == .icon)
+            stack.addArrangedSubview(button)
+            constrainSidebarItem(button)
+        }
         for group in visibleGroups {
             let header = SidebarItemView(
                 title: group.id == GroupStore.ungroupedID
                     ? L10n.text("Ungrouped", language: language) : group.name,
+                bottom: position == .bottom,
                 style: .group(id: group.id),
                 onClick: nil,
                 onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
             )
-            if group.id != GroupStore.ungroupedID {
+            if group.id == GroupStore.ungroupedID, showCreateGroup {
+                header.installCreateButton(makeCreateButton(compact: true), on: position,
+                                           iconOnly: itemDisplayMode == .icon)
+            } else if group.id != GroupStore.ungroupedID {
                 let menu = NSMenu()
                 let rename = NSMenuItem(title: L10n.text("Rename", language: language), action: #selector(renameGroup(_:)), keyEquivalent: "")
                 rename.target = self
@@ -304,6 +318,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     badgeKey: window.appID,
                     badge: renderedBadges[window.appID],
                     showsTitle: itemDisplayMode == .iconAndTitle,
+                    bottom: position == .bottom, appName: window.appName,
                     style: .window(id: window.id, groupID: group.id),
                     onClick: { [weak self] in self?.onActivate(window.id) },
                     onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
@@ -323,7 +338,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         if !windowlessApps.isEmpty {
             let header = SidebarItemView(title: L10n.text("Apps Without Windows", language: language),
-                                         style: .appHeader, onClick: nil)
+                                         bottom: position == .bottom, style: .appHeader, onClick: nil)
             stack.addArrangedSubview(header)
             constrainSidebarItem(header)
             for app in windowlessApps {
@@ -331,30 +346,39 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     ?? NSImage(systemSymbolName: "app", accessibilityDescription: app.name)
                 let row = SidebarItemView(title: app.name, icon: icon, badgeKey: app.appID,
                                           badge: renderedBadges[app.appID], showsTitle: itemDisplayMode == .iconAndTitle,
-                                          style: .app(app.processID), onClick: { [weak self] in self?.onReopen(app) })
+                                          bottom: position == .bottom, style: .app(app.processID), onClick: { [weak self] in self?.onReopen(app) })
                 stack.addArrangedSubview(row)
                 constrainSidebarItem(row)
             }
         }
-        if showCreateGroup {
-            let create = CallbackButton(title: L10n.text("＋ New Group", language: language)) { [weak self] in self?.createGroup() }
-            stack.addArrangedSubview(create)
-            constrainAuxiliaryItem(create)
-        }
-        let endDrop = GroupEndDropView(language: language)
-        stack.addArrangedSubview(endDrop)
-        constrainAuxiliaryItem(endDrop)
+        // The last row already handles drops after its midpoint. Do not reserve a dead footer.
         if position == .bottom {
             naturalContentHeight = 44
             configureBottomItemWidths()
         } else {
-            naturalContentHeight = Self.contentHeight(groupCount: visibleGroups.count + (windowlessApps.isEmpty ? 0 : 1),
-                                                      windowCount: visibleGroups.reduce(windowlessApps.count) {
-                $0 + windowsByGroup[$1.id, default: []].count
-            }, showCreateGroup: showCreateGroup)
+            naturalContentHeight = stack.arrangedSubviews.reduce(CGFloat.zero) { height, view in
+                height + ((view as? SidebarItemView)?.style.isItem == true ? 25 : 32)
+            }
         }
         layoutPanel()
         layoutDocumentView()
+    }
+
+    private func makeCreateButton(compact: Bool) -> CallbackButton {
+        let label = L10n.text("New Group", language: language)
+        let height: CGFloat = position == .bottom ? 44 : 32
+        let button = CallbackButton(title: compact ? "" : label, height: height) { [weak self] in
+            self?.createGroup()
+        }
+        button.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        button.imagePosition = compact ? .imageOnly : .imageLeading
+        button.alignment = .center
+        button.contentTintColor = .secondaryLabelColor
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        createButton = button
+        return button
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -443,7 +467,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard focusedWindowID != id else { return }
         focusedWindowID = id
         for row in sidebarRows {
-            if case let .window(rowID, _) = row.style { row.setSelected(rowID == id) }
+            if case let .window(rowID, _) = row.style {
+                row.setSelected(rowID == id)
+                if position == .bottom, rowID == id, !dragging { row.scrollToVisible(row.bounds) }
+            }
         }
     }
 
@@ -609,7 +636,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             return
         }
         groupRows.forEach { stack.removeArrangedSubview($0) }
-        for (index, row) in originalRowOrder.enumerated() { stack.insertArrangedSubview(row, at: index) }
+        insertGroupRows(originalRowOrder)
         previewDrop = nil
         stack.needsLayout = true
         layoutDocumentView()
@@ -798,9 +825,16 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             rows.insert(contentsOf: block, at: insertionIndex)
         }
         groupRows.forEach { stack.removeArrangedSubview($0) }
-        for (index, row) in rows.enumerated() { stack.insertArrangedSubview(row, at: index) }
+        insertGroupRows(rows)
         stack.needsLayout = true
         layoutDocumentView()
+    }
+
+    private func insertGroupRows(_ rows: [SidebarItemView]) {
+        let offset = stack.arrangedSubviews.first is CallbackButton ? 1 : 0
+        for (index, row) in rows.enumerated() {
+            stack.insertArrangedSubview(row, at: index + offset)
+        }
     }
 
     private func configurePosition() {
@@ -810,7 +844,17 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         stack.orientation = bottom ? .horizontal : .vertical
         stack.alignment = bottom ? .centerY : .leading
         stack.spacing = 0
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 4, bottom: 6, right: 4)
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        // Extend only the material past the attached edge. Its rounded ends must never
+        // clip a target or leave a transparent hole at a physical screen corner.
+        NSLayoutConstraint.deactivate(materialConstraints)
+        materialConstraints = [
+            material.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: position == .left ? -14 : 0),
+            material.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: position == .right ? 14 : 0),
+            material.topAnchor.constraint(equalTo: effect.topAnchor),
+            material.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: bottom ? 14 : 0)
+        ]
+        NSLayoutConstraint.activate(materialConstraints)
         switch position {
         case .left:
             effect.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
@@ -819,6 +863,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         case .bottom:
             effect.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         }
+        scroll.horizontalBar = bottom
         scroll.hasVerticalScroller = !bottom
         scroll.hasHorizontalScroller = false
         scroll.horizontalScrollElasticity = .none
@@ -830,7 +875,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             positionConstraints = [
                 effect.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
                 effect.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-                effect.topAnchor.constraint(equalTo: rootView.topAnchor),
+                // The hidden reveal strip is only 8 pt high. Keep the rows at their expanded height.
+                effect.heightAnchor.constraint(equalToConstant: 44),
                 effect.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)
             ]
         } else {
@@ -849,13 +895,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private func constrainSidebarItem(_ view: NSView) {
         if position != .bottom {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -8).isActive = true
-        }
-    }
-
-    private func constrainAuxiliaryItem(_ view: NSView) {
-        if position != .bottom {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
     }
 
@@ -863,40 +903,30 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard position == .bottom else { return }
         NSLayoutConstraint.deactivate(bottomItemWidthConstraints)
         let area = fullscreen ? displayScreen.frame : displayScreen.visibleFrame
-        let contentWidth = max(0, area.width - stack.edgeInsets.left - stack.edgeInsets.right)
-        let windows = sidebarRows.filter { $0.style.isItem }
-        let fixedViews = stack.arrangedSubviews.filter { view in
-            guard let row = view as? SidebarItemView else { return true }
-            return !row.style.isItem
+        let items = sidebarRows.filter { $0.style.isItem }
+        let headers = stack.arrangedSubviews.filter { ($0 as? SidebarItemView)?.style.isItem != true }
+        let layout = BottomBarLayout(available: area.width,
+                                     preferredWidths: items.map(\.preferredWidth),
+                                     headerWidths: headers.map { view in
+                                         guard let row = view as? SidebarItemView else { return 44 }
+                                         return itemDisplayMode == .icon ? 44 : row.preferredWidth
+                                     },
+                                     showsTitles: itemDisplayMode == .iconAndTitle)
+        bottomItemWidthConstraints = zip(headers, layout.headerWidths).map { view, width in
+            (view as? SidebarItemView)?.setCompactHeader(width <= 44)
+            return view.widthAnchor.constraint(equalToConstant: width)
+        } + zip(items, layout.itemWidths).map { row, width in
+            row.showItemTitle(layout.showsTitles)
+            return row.widthAnchor.constraint(equalToConstant: width)
         }
-        let desiredFixedWidths = fixedViews.map {
-            $0 is GroupEndDropView ? 12 : min(CGFloat(AppSettings.defaultSidebarWidth), max(0, $0.fittingSize.width))
-        }
-        let desiredFixedTotal = desiredFixedWidths.reduce(0, +)
-        let itemCount = fixedViews.count + windows.count
-        let fixedBudget = windows.isEmpty || itemCount == 0 ? contentWidth
-            : contentWidth * CGFloat(fixedViews.count) / CGFloat(itemCount)
-        let fixedScale = desiredFixedTotal > fixedBudget && desiredFixedTotal > 0
-            ? fixedBudget / desiredFixedTotal : 1
-        let fixedWidths = desiredFixedWidths.map { $0 * fixedScale }
-        let fixedTotal = fixedWidths.reduce(0, +)
-        let maximumWindowWidth: CGFloat = itemDisplayMode == .icon ? 32 : CGFloat(AppSettings.defaultSidebarWidth)
-        let windowWidth = windows.isEmpty ? 0
-            : min(maximumWindowWidth, max(0, contentWidth - fixedTotal) / CGFloat(windows.count))
-        bottomItemWidthConstraints = zip(fixedViews, fixedWidths).map {
-            $0.0.widthAnchor.constraint(equalToConstant: $0.1)
-        } + windows.map { $0.widthAnchor.constraint(equalToConstant: windowWidth) }
         NSLayoutConstraint.activate(bottomItemWidthConstraints)
-        naturalContentWidth = min(area.width, stack.edgeInsets.left + stack.edgeInsets.right
-                                  + fixedTotal + windowWidth * CGFloat(windows.count))
+        naturalContentWidth = layout.totalWidth
     }
 
     private func layoutDocumentView() {
         rootView.layoutSubtreeIfNeeded()
         scroll.layoutSubtreeIfNeeded()
         if position == .bottom {
-            scroll.contentView.scroll(to: .zero)
-            scroll.reflectScrolledClipView(scroll.contentView)
             stack.setFrameSize(NSSize(width: naturalContentWidth,
                                       height: max(scroll.contentSize.height, 1)))
         } else {
@@ -904,10 +934,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                       height: max(naturalContentHeight, scroll.contentSize.height)))
         }
         stack.layoutSubtreeIfNeeded()
-    }
-
-    private static func contentHeight(groupCount: Int, windowCount: Int, showCreateGroup: Bool) -> CGFloat {
-        12 + CGFloat(groupCount * 32 + windowCount * 25 + (showCreateGroup ? 30 : 0) + 12)
+        let clip = scroll.contentView
+        if position == .bottom {
+            let maxX = max(0, naturalContentWidth - clip.bounds.width)
+            clip.scroll(to: NSPoint(x: min(max(0, clip.bounds.minX), maxX), y: 0))
+        } else if clip.bounds.minX != 0 {
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY))
+        }
+        scroll.reflectScrolledClipView(clip)
     }
 
     private func createGroup() {
@@ -1041,21 +1075,58 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     func smokeBottomItemsFit(windowCount: Int, maximumWindowWidth: CGFloat) -> Bool {
         guard position == .bottom else { return false }
         let windows = sidebarRows.filter { $0.style.isItem }
-        guard windows.count == windowCount, let firstWidth = windows.first?.frame.width,
-              firstWidth > 0, windows.allSatisfy({ abs($0.frame.width - firstWidth) <= 0.5
-                  && $0.frame.width <= maximumWindowWidth + 0.5 }) else { return false }
-        let viewport = scroll.contentView.bounds
+        guard windows.count == windowCount, !windows.isEmpty,
+              windows.allSatisfy({ $0.frame.width >= 36 && $0.frame.width <= maximumWindowWidth + 0.5
+                  && abs($0.frame.height - 44) < 0.5 }) else { return false }
         return !scroll.hasHorizontalScroller && !scroll.hasVerticalScroller
-            && abs(viewport.minX) < 0.5
-            && stack.frame.width <= scroll.contentSize.width + 0.5
+            && abs(stack.frame.width - naturalContentWidth) < 0.5
             && stack.arrangedSubviews.allSatisfy {
                 $0.frame.minX >= -0.5 && $0.frame.maxX <= stack.bounds.maxX + 0.5
             }
     }
 
+    var smokeShowsAppNames: Bool {
+        !windowRows.isEmpty && windowRows.allSatisfy(\.smokeShowsAppName)
+    }
+
+    var smokeEdgeTargetsAreValid: Bool {
+        layoutDocumentView()
+        let panel = rootView.bounds
+        let inset: CGFloat = 0.5
+        func hits(_ view: NSView, _ point: NSPoint) -> Bool {
+            rootView.hitTest(rootView.convert(point, to: rootView.superview)) === view
+        }
+        if let button = createButton {
+            let rect = button.convert(button.bounds, to: rootView)
+            guard let first = stack.arrangedSubviews.first,
+                  first === button || button.isDescendant(of: first),
+                  hits(button, NSPoint(x: rect.midX, y: rect.midY)) else { return false }
+            switch position {
+            case .left: guard hits(button, NSPoint(x: inset, y: rect.midY)) else { return false }
+            case .right: guard hits(button, NSPoint(x: panel.maxX - inset, y: rect.midY)) else { return false }
+            case .bottom: guard hits(button, NSPoint(x: rect.midX, y: inset)) else { return false }
+            }
+        }
+        let items = sidebarRows.filter { $0.style.isItem }
+        guard let last = items.last else { return createButton != nil }
+        for row in items {
+            let rect = row.convert(row.bounds, to: rootView)
+            guard hits(row, NSPoint(x: rect.midX, y: rect.midY)) else { return false }
+            if position == .bottom {
+                guard hits(row, NSPoint(x: rect.midX, y: inset)),
+                      hits(row, NSPoint(x: rect.midX, y: panel.maxY - inset)) else { return false }
+            } else {
+                guard hits(row, NSPoint(x: inset, y: rect.midY)),
+                      hits(row, NSPoint(x: panel.maxX - inset, y: rect.midY)) else { return false }
+            }
+        }
+        let x = position == .left ? inset : panel.maxX - inset
+        return hits(last, NSPoint(x: x, y: inset))
+    }
+
     var smokeNaturalContentHeight: CGFloat { naturalContentHeight }
     var smokeHasCreateGroupButton: Bool {
-        stack.arrangedSubviews.contains { $0 is CallbackButton }
+        createButton != nil
     }
     var smokeRowOrder: [String] {
         sidebarRows.map {
@@ -1130,7 +1201,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard let row = sidebarRows.last else { return false }
         row.scrollToVisible(row.bounds)
         scroll.reflectScrolledClipView(scroll.contentView)
-        return scroll.contentView.bounds.intersects(row.convert(row.bounds, to: scroll.contentView))
+        let frame = row.convert(row.bounds, to: scroll.contentView)
+        return scroll.contentView.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame)
     }
 
     func smokeStopHoverPolling() {
@@ -1217,7 +1289,16 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private let titleLabel: NSTextField
     private weak var iconView: NSImageView?
     private weak var badgeLabel: NSTextField?
-    private let showsTitle: Bool
+    private let bottom: Bool
+    private let highlight = NSView()
+    private let fullTitle: String
+    private var appLabel: NSTextField?
+    private var iconLeading: NSLayoutConstraint?
+    private var iconCenter: NSLayoutConstraint?
+    private var titleLeading: NSLayoutConstraint?
+    private var titleTrailing: NSLayoutConstraint?
+    private weak var plus: CallbackButton?
+    private var showsTitle: Bool
     private var badgeWidthConstraint: NSLayoutConstraint?
     private var badgeHeightConstraint: NSLayoutConstraint?
     private var badgeTrailingConstraint: NSLayoutConstraint?
@@ -1232,25 +1313,35 @@ private final class SidebarItemView: NSView, NSDraggingSource {
 
     init(title: String, icon: NSImage? = nil, iconKey: String? = nil,
          badgeKey: String? = nil, badge: String? = nil,
-         showsTitle: Bool = true,
+         showsTitle: Bool = true, bottom: Bool = false, appName: String? = nil,
          style: Style, onClick: (() -> Void)?,
          onDraggingChanged: @escaping (Bool) -> Void = { _ in }) {
         self.style = style
         self.iconKey = iconKey
         self.badgeKey = badgeKey
         self.showsTitle = showsTitle
+        self.bottom = bottom
+        self.fullTitle = title
         self.onClick = onClick
         self.onDraggingChanged = onDraggingChanged
         titleLabel = NSTextField(labelWithString: title)
         super.init(frame: .zero)
 
         wantsLayer = true
-        layer?.cornerRadius = 7
         layer?.masksToBounds = true
         setAccessibilityRole(onClick == nil ? .group : .button)
-        setAccessibilityLabel(title)
-        toolTip = title
+        let detail = appName.flatMap { $0 == title || $0.isEmpty ? nil : $0 }
+        let description = detail.map { "\($0) — \(title)" } ?? title
+        setAccessibilityLabel(description)
+        toolTip = description
 
+        if style.isItem {
+            highlight.wantsLayer = true
+            highlight.layer?.cornerRadius = bottom ? 10 : 7
+            highlight.layer?.cornerCurve = .continuous
+            highlight.setAccessibilityElement(false)
+            addSubview(highlight)
+        }
         titleLabel.font = switch style {
         case .group, .appHeader: .systemFont(ofSize: 12, weight: .semibold)
         case .window, .app: .systemFont(ofSize: 13, weight: .regular)
@@ -1258,17 +1349,32 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        if showsTitle { addSubview(titleLabel) }
-
-        let leading: CGFloat = 4
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.textColor = style.isItem ? .labelColor : .secondaryLabelColor
+        addSubview(titleLabel)
+        let leading: CGFloat = 9
         var constraints: [NSLayoutConstraint] = []
-        if showsTitle {
-            let trailing = titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
-            trailing.priority = .defaultHigh
+        let trailing = titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -leading)
+        trailing.priority = .defaultHigh
+        titleTrailing = trailing
+        constraints.append(trailing)
+        if bottom, showsTitle, let detail {
+            let label = NSTextField(labelWithString: detail)
+            label.font = .systemFont(ofSize: 11)
+            label.lineBreakMode = .byTruncatingTail
+            label.maximumNumberOfLines = 1
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            appLabel = label
+            addSubview(label)
             constraints += [
-                trailing,
-                titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
+                titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -7),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 8),
+                label.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+                label.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor)
             ]
+        } else {
+            constraints.append(titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor))
         }
         if let icon {
             let imageView = NSImageView(image: icon)
@@ -1294,37 +1400,88 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             badgeTopConstraint = top
             constraints += [
                 imageView.centerYAnchor.constraint(equalTo: centerYAnchor),
-                imageView.widthAnchor.constraint(equalToConstant: 18),
-                imageView.heightAnchor.constraint(equalToConstant: 18),
+                imageView.widthAnchor.constraint(equalToConstant: bottom ? 24 : 18),
+                imageView.heightAnchor.constraint(equalToConstant: bottom ? 24 : 18),
                 trailing,
                 top,
                 width,
                 height,
             ]
-            if showsTitle {
-                let imageLeading = imageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)
-                imageLeading.priority = .defaultHigh
-                constraints += [
-                    imageLeading,
-                    titleLabel.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 7)
-                ]
-            } else {
-                constraints.append(imageView.centerXAnchor.constraint(equalTo: centerXAnchor))
-            }
+            iconLeading = imageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading)
+            iconCenter = imageView.centerXAnchor.constraint(equalTo: centerXAnchor)
+            constraints.append(titleLabel.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 7))
         } else {
-            if showsTitle {
-                constraints.append(titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading))
-            }
+            let start = titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading)
+            titleLeading = start
+            constraints.append(start)
         }
-        let height: CGFloat = switch style {
-        case .group, .appHeader: 32
-        case .window, .app: 25
-        }
+        let height: CGFloat = bottom ? 44 : (style.isItem ? 25 : 32)
         constraints.append(heightAnchor.constraint(equalToConstant: height))
         NSLayoutConstraint.activate(constraints)
+        if style.isItem { showItemTitle(showsTitle) }
         setBadge(badge)
         updateAppearance()
     }
+
+    override func layout() {
+        super.layout()
+        // Pad the paint, never the hit area.
+        if style.isItem { highlight.frame = bounds.insetBy(dx: bottom ? 2 : 4, dy: bottom ? 3 : 1) }
+    }
+
+    func installCreateButton(_ button: CallbackButton, on edge: SidebarPosition, iconOnly: Bool) {
+        plus = button
+        button.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(button)
+        let width = button.widthAnchor.constraint(equalToConstant: bottom || iconOnly ? 44 : 32)
+        NSLayoutConstraint.activate([
+            width, button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            edge == .left ? button.leadingAnchor.constraint(equalTo: leadingAnchor)
+                          : button.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+        if edge == .left { titleLeading?.constant = 34 }
+        else { titleTrailing?.constant = bottom ? -44 : -34 }
+        titleLabel.isHidden = iconOnly
+    }
+
+    var preferredWidth: CGFloat {
+        if !style.isItem {
+            let font = titleLabel.font ?? NSFont.systemFont(ofSize: 12)
+            let size = (fullTitle as NSString).size(withAttributes: [.font: font]).width
+            return size + (plus == nil ? 18 : 53)
+        }
+        return 49 + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
+    }
+
+    func setCompactHeader(_ compact: Bool) {
+        if plus != nil {
+            titleLabel.isHidden = compact
+        } else {
+            titleLabel.stringValue = compact ? String(fullTitle.prefix(2)) : fullTitle
+            titleLabel.alignment = compact ? .center : .natural
+        }
+    }
+
+    func showItemTitle(_ show: Bool) {
+        showsTitle = show
+        titleLabel.isHidden = !show
+        appLabel?.isHidden = !show
+        if show {
+            iconCenter?.isActive = false
+            iconLeading?.isActive = true
+        } else {
+            iconLeading?.isActive = false
+            iconCenter?.isActive = true
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        if let plus, hit === plus || hit.isDescendant(of: plus) { return plus }
+        return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func setSelected(_ selected: Bool) {
         guard self.selected != selected else { return }
@@ -1377,35 +1534,32 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     override func mouseExited(with event: NSEvent) { setHovered(false) }
 
     fileprivate var smokeHeightIsValid: Bool {
-        let expected: CGFloat = switch style {
-        case .group, .appHeader: 32
-        case .window, .app: 25
-        }
+        let expected: CGFloat = bottom ? 44 : (style.isItem ? 25 : 32)
         return abs(frame.height - expected) < 0.5
     }
 
     fileprivate var smokeTitleVisibilityIsValid: Bool {
-        showsTitle == (titleLabel.superview != nil) && toolTip?.isEmpty == false
+        showsTitle == !titleLabel.isHidden && toolTip?.isEmpty == false
+            && (appLabel == nil || appLabel?.isHidden == !showsTitle)
     }
     fileprivate var smokeShowsTitle: Bool { showsTitle }
+    fileprivate var smokeShowsAppName: Bool { appLabel?.isHidden == false }
 
     fileprivate var smokeHoverAppearanceIsValid: Bool {
-        switch style {
-        case .group, .appHeader:
-            setHovered(true)
-            return (layer?.backgroundColor == nil || layer?.backgroundColor == NSColor.clear.cgColor)
-                && titleLabel.textColor == .labelColor
-        case .window, .app:
-            setHovered(true)
-            let entered = layer?.backgroundColor == appAccentColor.cgColor
-                && titleLabel.textColor == .white
-            setHovered(false)
-            return entered && layer?.backgroundColor == (selected ? appAccentColor : NSColor.clear).cgColor
-                && titleLabel.textColor == (selected ? .white : .labelColor)
-                && titleLabel.font == .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
-                && layer?.cornerRadius == (selected ? 6 : 7)
-                && isAccessibilitySelected() == selected
+        guard style.isItem else { return titleLabel.textColor == .secondaryLabelColor }
+        let wasHovered = hovered
+        defer { setHovered(wasHovered) }
+        setHovered(true)
+        var entered = false
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            entered = highlight.layer?.backgroundColor == (selected ? appAccentColor : hoverColor).cgColor
         }
+        setHovered(false)
+        return entered && highlight.layer?.backgroundColor == (selected ? appAccentColor : NSColor.clear).cgColor
+            && titleLabel.textColor == (selected ? .white : .labelColor)
+            && titleLabel.font == .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
+            && highlight.layer?.cornerRadius == (bottom ? 10 : 7)
+            && isAccessibilitySelected() == selected
     }
 
     fileprivate func smokeBadgeIsValid(text: String, diameter: CGFloat) -> Bool {
@@ -1479,7 +1633,9 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if !dragging, mouseDownPoint != nil { onClick?() }
+        if !dragging, mouseDownPoint != nil, visibleRect.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
         mouseDownPoint = nil
     }
 
@@ -1506,12 +1662,21 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         updateAppearance()
     }
 
+    private var hoverColor: NSColor { NSColor.labelColor.withAlphaComponent(0.10) }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
     private func updateAppearance() {
         guard style.isItem else { return }
-        let highlighted = selected || hovered
-        layer?.backgroundColor = highlighted ? appAccentColor.cgColor : NSColor.clear.cgColor
-        layer?.cornerRadius = selected ? 6 : 7
-        titleLabel.textColor = highlighted ? .white : .labelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            highlight.layer?.backgroundColor = (selected ? appAccentColor : hovered ? hoverColor : .clear).cgColor
+            badgeLabel?.layer?.backgroundColor = NSColor.systemRed.cgColor
+        }
+        titleLabel.textColor = selected ? .white : .labelColor
+        appLabel?.textColor = selected ? .white : .secondaryLabelColor
         titleLabel.font = .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
         setAccessibilitySelected(selected)
     }
@@ -1558,16 +1723,22 @@ private final class SidebarStackView: NSStackView {
 }
 
 @MainActor
-private final class GroupEndDropView: NSView {
-    init(language: AppLanguage) {
-        super.init(frame: .zero)
-        heightAnchor.constraint(equalToConstant: 12).isActive = true
-        setAccessibilityRole(.group)
-        setAccessibilityLabel(L10n.text("Move group to end", language: language))
+private final class SidebarScrollView: NSScrollView {
+    var horizontalBar = false
+
+    override func scrollWheel(with event: NSEvent) {
+        guard horizontalBar, let documentView, documentView.frame.width > contentSize.width else {
+            super.scrollWheel(with: event)
+            return
+        }
+        // A conventional vertical mouse wheel should also reach the end of a crowded bar.
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        let delta = abs(dx) > abs(dy) ? dx : dy
+        var bounds = contentView.bounds
+        bounds.origin.x -= delta * (event.hasPreciseScrollingDeltas ? 1 : 40)
+        contentView.scroll(to: contentView.constrainBoundsRect(bounds).origin)
+        reflectScrolledClipView(contentView)
     }
-
-    required init?(coder: NSCoder) { nil }
-
 }
 
 private extension NSPasteboard.PasteboardType {

@@ -5,6 +5,32 @@ import QuartzCore
 let appAccentColor = NSColor(srgbRed: 80 / 255, green: 151 / 255,
                             blue: 247 / 255, alpha: 1)
 
+/// Keep the scroll view and the clickable controls inside the native material.
+@MainActor
+func panelSurface(content: NSView, fallback: NSVisualEffectView.Material, radius: CGFloat) -> NSView {
+    #if compiler(>=6.2)
+    if #available(macOS 26, *) {
+        let glass = NSGlassEffectView()
+        glass.style = .regular
+        glass.cornerRadius = radius
+        glass.contentView = content
+        return glass
+    }
+    #endif
+    let blur = NSVisualEffectView()
+    blur.material = fallback
+    blur.blendingMode = .behindWindow
+    blur.state = .active
+    blur.wantsLayer = true
+    blur.layer?.cornerRadius = radius
+    blur.layer?.cornerCurve = .continuous
+    blur.layer?.masksToBounds = true
+    content.frame = blur.bounds
+    content.autoresizingMask = [.width, .height]
+    blur.addSubview(content)
+    return blur
+}
+
 @MainActor
 final class CallbackButton: NSButton {
     private let callback: () -> Void
@@ -25,6 +51,8 @@ final class CallbackButton: NSButton {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override var intrinsicContentSize: NSSize {
         var size = super.intrinsicContentSize
