@@ -196,6 +196,7 @@ final class ShortcutController: ObservableObject {
     private(set) var searchShortcut: KeyboardShortcut?
     private var groupModeShortcut: KeyboardShortcut?
     private var switcherGroupsEnabled = true
+    var bottomBar = false
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -453,13 +454,24 @@ final class ShortcutController: ObservableObject {
                            isRepeat: Bool = false) -> SwitcherAction? {
         let shifted = flags.contains(.maskShift)
         let modifiers = flags.intersection(KeyboardShortcut.modifierMask)
+        // Reserve Return for a transition to local commands. End capture now so
+        // a queued modifier release cannot activate a window after the handoff.
+        if state.isSwitching, !state.isSearchSession, keyCode == 36 || keyCode == 76,
+           !allWindowsShortcut.matches(keyCode: keyCode, flags: flags),
+           !currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
+            guard !isRepeat else { return nil }
+            _ = state.finish(commit: false)
+            return .toggleSidebar
+        }
+        let previousGroup: UInt16 = bottomBar ? 126 : 123
+        let nextGroup: UInt16 = bottomBar ? 125 : 124
         // An arrow assigned to a switching shortcut still cycles on subsequent presses.
-        if switcherGroupsEnabled, state.isSwitching, modifiers == state.heldModifiers, keyCode == 123 || keyCode == 124 {
+        if switcherGroupsEnabled, state.isSwitching, modifiers == state.heldModifiers, keyCode == previousGroup || keyCode == nextGroup {
             if allWindowsShortcut.matches(keyCode: keyCode, flags: flags)
                 || currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
                 return state.step(shifted ? -1 : 1)
             }
-            return isRepeat ? nil : .groupArrow(keyCode == 123 ? -1 : 1, shifted: shifted)
+            return isRepeat ? nil : .groupArrow(keyCode == previousGroup ? -1 : 1, shifted: shifted)
         }
         if !shifted, sidebarShortcut?.matches(keyCode: keyCode, flags: flags) == true {
             _ = state.finish(commit: false)
@@ -492,10 +504,10 @@ final class ShortcutController: ObservableObject {
             switch keyCode {
             case 48, 50:
                 return state.step(flags.contains(.maskShift) ? -1 : 1)
-            case 126:
-                return state.step(-1)
-            case 125:
-                return state.step(1)
+            case 126, 125:
+                return bottomBar ? nil : state.step(keyCode == 126 ? -1 : 1)
+            case 123, 124:
+                return bottomBar ? state.step(keyCode == 123 ? -1 : 1) : nil
             case 51:
                 return state.deleteFromSearch()
             case 53:
@@ -579,6 +591,12 @@ final class ShortcutController: ObservableObject {
     }
 
     private static func recoverySelfCheck() -> Bool {
+        let bottom = ShortcutController()
+        bottom.bottomBar = true
+        guard bottom.keyAction(keyCode: 48, flags: .maskCommand) != nil,
+              bottom.keyAction(keyCode: 124, flags: .maskCommand) == .step(1),
+              bottom.keyAction(keyCode: 126, flags: .maskCommand) == .groupArrow(-1, shifted: false),
+              bottom.keyAction(keyCode: 53, flags: .maskCommand) == .cancel else { return false }
         var plan = TapMaintenance()
         guard plan.nextDelay(healthy: false) == nil else { return false }
         plan.requested = true
@@ -863,9 +881,11 @@ final class ShortcutController: ObservableObject {
                   && !controller.state.isSwitching, "autorepeat must not reopen a cancelled search"),
               check(controller.keyAction(keyCode: 48, flags: .maskCommand)
                   == .begin(currentAppOnly: false, reverse: false), "ordinary switching must still begin"),
-              check(controller.keyAction(keyCode: 36, flags: .maskCommand) == nil && controller.state.isSwitching,
-                    "Return must not commit ordinary switching"),
-              check(controller.modifierAction(flags: []) == .commit,
+              check(controller.keyAction(keyCode: 36, flags: .maskCommand) == .toggleSidebar
+                    && !controller.state.isSwitching && controller.modifierAction(flags: []) == nil,
+                    "Return must transfer selection without a release commit"),
+              check(controller.keyAction(keyCode: 48, flags: .maskCommand) != nil
+                    && controller.modifierAction(flags: []) == .commit,
                     "modifier release must still commit ordinary switching") else { return false }
         for conflicting in [KeyboardShortcut.allWindows, .currentApp, .sidebar,
                             KeyboardShortcut(keyCode: 53, modifiers: .maskAlternate, keyLabel: "Esc")] {

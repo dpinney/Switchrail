@@ -152,3 +152,15 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "在「隐私与安全性 → %@」中选择 Switchrail。点击「在访达中显示」找到当前运行的副本。";
 "Allow Switchrail to control windows before using global shortcuts." = "请允许 Switchrail 控制窗口以使用全局快捷键。";
 "No windows found. Check the permission above." = "未找到窗口。请检查上面的权限。";
+"Keyboard mode" = "键盘模式";
+"Center the sidebar on screen" = "在屏幕中央显示侧边栏";
+"Sidebar zoom" = "侧边栏缩放";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "按住切换快捷键时按回车，可让侧边栏保持打开。按 ? 查看命令。";
+"At the edge" = "屏幕边缘";
+"Quick switch" = "快速切换";
+"The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "分组和固定位置保持一致。可单独设置快速切换时的顺序和预览。";
+"Next / previous row" = "下一项 / 上一项";
+"Left / right half" = "左半屏 / 右半屏";
+"Center window" = "窗口居中";
+"Minimize / restore" = "最小化 / 还原";
+"Zoom / full screen" = "缩放 / 全屏";

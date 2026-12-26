@@ -152,3 +152,15 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "Dans Confidentialité et sécurité → %@, choisissez Switchrail. Afficher dans le Finder localise cet exemplaire.";
 "Allow Switchrail to control windows before using global shortcuts." = "Autorisez Switchrail à contrôler les fenêtres pour utiliser les raccourcis globaux.";
 "No windows found. Check the permission above." = "Aucune fenêtre détectée. Vérifiez l’autorisation ci-dessus.";
+"Keyboard mode" = "Mode clavier";
+"Center the sidebar on screen" = "Centrer la barre latérale à l’écran";
+"Sidebar zoom" = "Zoom de la barre";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Pendant le changement de fenêtre, appuyez sur Retour avant de relâcher la touche pour garder la barre ouverte. Appuyez sur ? pour les commandes.";
+"At the edge" = "Au bord";
+"Quick switch" = "Bascule rapide";
+"The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "La barre conserve les groupes et épingles. Vous pouvez changer l’ordre et les aperçus lors de la bascule.";
+"Next / previous row" = "Ligne suivante / précédente";
+"Left / right half" = "Moitié gauche / droite";
+"Center window" = "Centrer la fenêtre";
+"Minimize / restore" = "Réduire / restaurer";
+"Zoom / full screen" = "Zoom / plein écran";

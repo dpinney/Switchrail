@@ -92,6 +92,22 @@ struct SettingsView: View {
 
     private var generalSettings: some View {
         Group {
+            settingsRow("Keyboard mode") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
+                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
+                    )).toggleStyle(.checkbox)
+                    Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
+                        get: { settings.keyboardScale }, set: settings.setKeyboardScale
+                    )) {
+                        ForEach(AppSettings.keyboardScales, id: \.self) { scale in
+                            Text("\(Int(scale * 100))%").tag(scale)
+                        }
+                    }.pickerStyle(.segmented).frame(maxWidth: 320)
+                    Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
+                        .foregroundStyle(.secondary)
+                }
+            }
             settingsRow("Window switcher") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
@@ -273,8 +289,8 @@ struct SettingsView: View {
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 16) {
                 GridRow {
                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    Text(L10n.text("Sidebar", language: language)).bold()
-                    Text(L10n.text("Window switcher", language: language)).bold()
+                    Text(L10n.text("At the edge", language: language)).bold()
+                    Text(L10n.text("Quick switch", language: language)).bold()
                 }
                 Divider()
                 GridRow {
@@ -323,7 +339,7 @@ struct SettingsView: View {
                 }
             }
             .toggleStyle(.checkbox)
-            Text(L10n.text("Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order.", language: language))
+            Text(L10n.text("The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.", language: language))
                 .foregroundStyle(.secondary)
             Divider()
             if #available(macOS 14.0, *) {

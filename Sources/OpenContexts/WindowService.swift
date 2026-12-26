@@ -94,6 +94,8 @@ final class WindowService: ObservableObject {
     private let activationQueue = DispatchQueue(label: "Switchrail.WindowActivation", qos: .userInteractive)
     private let closeQueue = DispatchQueue(label: "Switchrail.WindowClose", qos: .userInitiated)
     private var closeProbes: [String: [(Bool) -> Void]] = [:]
+    private let commandQueue = DispatchQueue(label: "Switchrail.WindowCommand", qos: .userInitiated)
+    private var commandRequests: [String: WindowRequest] = [:]
 
     private static let historyKey = "hiddenWindowHistory"
     private var hiddenHistory = HiddenWindowHistory()
@@ -146,6 +148,7 @@ final class WindowService: ObservableObject {
     func stop() {
         invalidateScan()
         cancelActivation()
+        cancelWindowCommands()
         timer?.invalidate()
         timer = nil
     }
@@ -215,6 +218,7 @@ final class WindowService: ObservableObject {
         guard !trusted else { return true }
         invalidateScan()
         cancelActivation()
+        cancelWindowCommands()
         if hasCompletedInitialScan { hasCompletedInitialScan = false }
         tracked = []
         if !windowlessApps.isEmpty { windowlessApps = [] }
@@ -378,6 +382,117 @@ final class WindowService: ObservableObject {
         }
     }
 
+    private func cancelWindowCommands() {
+        commandRequests.values.forEach { $0.cancel() }
+        commandRequests.removeAll()
+    }
+
+    /// Bind the request to the selected AX element, never to whichever app has focus when it runs.
+    func perform(_ command: WindowCommand, id: String, completion: @escaping (Bool) -> Void) {
+        if let window = localWindows[id]?.value {
+            cancelActivation()
+            let success = command.perform(on: window)
+            publishWindows()
+            refreshAfterAction()
+            completion(success)
+            return
+        }
+        guard hasAccessibility, commandRequests[id] == nil,
+              let window = tracked.first(where: { $0.id == id }) else { completion(false); return }
+        cancelActivation()
+        invalidateScan(resetBadges: false)
+        let displays = command.changesFrame ? WindowCommand.Display.current() : []
+        let request = WindowRequest()
+        commandRequests[id] = request
+        commandQueue.async { [weak self] in
+            let success = Self.perform(command, on: window, displays: displays, request: request)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.commandRequests[id] === request else { completion(false); return }
+                self.commandRequests.removeValue(forKey: id)
+                self.refreshAfterAction()
+                completion(success)
+            }
+        }
+    }
+
+    nonisolated private static func perform(_ command: WindowCommand, on window: TrackedWindow,
+                                           displays: [WindowCommand.Display], request: WindowRequest) -> Bool {
+        let element = window.element
+        var owner: pid_t = 0
+        guard !request.isCancelled, AXIsProcessTrusted(),
+              AXUIElementGetPid(element, &owner) == .success, owner == window.info.processID else { return false }
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        if let expected = window.windowID, let actual = WindowSpaces.windowID(of: element),
+           actual != expected { return false }
+
+        func writable(_ key: String) -> Bool {
+            var flag = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(element, key as CFString, &flag) == .success && flag.boolValue
+        }
+
+        func set(_ key: String, _ value: CFTypeRef) -> Bool {
+            !request.isCancelled && AXUIElementSetAttributeValue(element, key as CFString, value) == .success
+        }
+
+        switch command {
+        case .minimize, .restore:
+            guard let state: NSNumber = attribute(kAXMinimizedAttribute, of: element) else { return false }
+            let minimize = command == .minimize
+            if state.boolValue == minimize { return true }
+            guard !minimize || !boolAttribute("AXFullScreen", of: element),
+                  writable(kAXMinimizedAttribute) else { return false }
+            return set(kAXMinimizedAttribute, NSNumber(value: minimize))
+        case .fullscreen:
+            guard !boolAttribute(kAXMinimizedAttribute, of: element),
+                  let full: NSNumber = attribute("AXFullScreen", of: element),
+                  writable("AXFullScreen") else { return false }
+            return set("AXFullScreen", NSNumber(value: !full.boolValue))
+        case .zoom:
+            guard !boolAttribute("AXFullScreen", of: element),
+                  !boolAttribute(kAXMinimizedAttribute, of: element),
+                  let button: AXUIElement = attribute(kAXZoomButtonAttribute, of: element)
+                    ?? attribute("AXFullScreenButton", of: element) else { return false }
+            AXUIElementSetMessagingTimeout(button, 0.2)
+            var actions: CFArray?
+            var buttonPID: pid_t = 0
+            guard AXUIElementGetPid(button, &buttonPID) == .success, buttonPID == owner,
+                  boolAttribute(kAXEnabledAttribute, of: button),
+                  AXUIElementCopyActionNames(button, &actions) == .success,
+                  let names = actions as? [String] else { return false }
+            // A modern green button defaults to Full Screen. Invoke Zoom explicitly.
+            let role: String? = attribute(kAXSubroleAttribute, of: button)
+            let action = names.contains("AXZoomWindow") ? "AXZoomWindow" : kAXPressAction
+            guard (action != kAXPressAction || role == kAXZoomButtonSubrole),
+                  names.contains(action), !request.isCancelled else { return false }
+            return AXUIElementPerformAction(button, action as CFString) == .success
+        case .leftHalf, .rightHalf, .center:
+            guard !boolAttribute("AXFullScreen", of: element),
+                  !boolAttribute(kAXMinimizedAttribute, of: element),
+                  let original = frame(of: element),
+                  var target = command.destination(for: original, displays: displays),
+                  writable(kAXPositionAttribute) else { return false }
+            let resize = target.size != original.size
+            func setSize(_ size: CGSize) -> Bool {
+                var value = size
+                guard let sizeValue = AXValueCreate(.cgSize, &value) else { return false }
+                return set(kAXSizeAttribute, sizeValue)
+            }
+            if resize {
+                guard writable(kAXSizeAttribute), setSize(target.size) else { return false }
+                if let accepted = frame(of: element), !accepted.isEmpty, accepted.size != target.size,
+                   let adjusted = command.destination(for: original, displays: displays, constrainedSize: accepted.size) {
+                    target = adjusted
+                }
+            }
+            var origin = target.origin
+            guard let point = AXValueCreate(.cgPoint, &origin), set(kAXPositionAttribute, point) else {
+                if resize { _ = setSize(original.size) }
+                return false
+            }
+            return true
+        }
+    }
+
     func canClose(_ id: String, completion: @escaping (Bool) -> Void) {
         if let window = localWindows[id]?.value {
             completion(window.standardWindowButton(.closeButton)?.isEnabled == true)
@@ -492,6 +607,14 @@ final class WindowService: ObservableObject {
             window.orderFront(nil)
             service.registerLocalWindow(window, id: "close-\(index)")
         }
+        // Exercise the same ID routing as sidebar commands, with two distinct app-owned windows.
+        let neighborFrame = windows[1].frame
+        var actions: [Bool] = []
+        service.perform(.center, id: "missing") { actions.append($0) }
+        service.perform(.leftHalf, id: "close-0") { actions.append($0) } // fixed-size window
+        service.perform(.center, id: "close-0") { actions.append($0) }
+        guard actions == [false, false, true], windows[1].frame == neighborFrame,
+              windows[0].frame.size == neighborFrame.size else { return false }
         var closeEnabled: Bool?
         service.canClose("close-0") { closeEnabled = $0 }
         guard windows.allSatisfy(\.isVisible), closeEnabled == true else { return false }

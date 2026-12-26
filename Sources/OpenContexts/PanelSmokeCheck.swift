@@ -6,7 +6,7 @@ import QuartzCore
 enum PanelSmokeCheck {
     static func run() -> Bool {
         _ = NSApplication.shared
-        guard SidebarKey.selfCheck(), NewWindowCommand.selfCheck() else { return fail("sidebar command routing") }
+        guard SidebarKey.selfCheck(), WindowCommand.selfCheck(), NewWindowCommand.selfCheck() else { return fail("sidebar command routing") }
         guard SwitchrailIcon.selfCheck() else { return fail("invalid app or menu bar icon") }
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
@@ -98,6 +98,9 @@ enum PanelSmokeCheck {
                 sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(3))],
                                alwaysVisible: true, fullscreen: false, position: position,
                                itemDisplayMode: displayMode)
+                guard sidebar.smokeKeyboardPresentationIsValid() else {
+                    return fail("center/zoom failed \(position) \(displayMode) \(sidebar.smokeLayoutDescription)")
+                }
                 guard sidebar.smokeKeyboardFocusIsValid() else { return fail("keyboard navigation on \(position)") }
                 guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeRowsAreCompact else {
                     sidebar.close()
@@ -178,6 +181,7 @@ enum PanelSmokeCheck {
             sidebar.close()
             return fail("empty sidebar retained a visible or hoverable panel")
         }
+        guard sidebar.smokeEmptySearchIsValid() else { return fail("empty search failed to restore the sidebar") }
         for position in SidebarPosition.allCases {
             sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                            alwaysVisible: true, fullscreen: false, position: position)
@@ -675,272 +679,29 @@ enum PanelSmokeCheck {
         }
         sidebar.smokeEndDrag()
 
-        guard checkSwitcherEditing(Array(windows.prefix(3))) else {
-            sidebar.close()
-            return fail("switcher order, pin, or group membership mismatch")
+        // Check that Tab steps only move the focus ring. Rebuilding every row here
+        // makes switching expensive and also restarts live previews.
+        sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: windows],
+                       alwaysVisible: true, fullscreen: false, showCreateGroup: false, showsHeaders: false)
+        sidebar.setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: windows.count)
+        sidebar.setSwitching(true)
+        let identities = windows.map { sidebar.smokeWindowIdentity($0.id) }
+        for index in 0..<20 { sidebar.setKeyboardSelection(.window(windows[index].id)) }
+        guard identities.allSatisfy({ $0 != nil }),
+              identities == windows.map({ sidebar.smokeWindowIdentity($0.id) }) else {
+            return fail("Tab rebuilt unified sidebar rows")
         }
-        let switcherWindows = windows
-        let switcherResults = WindowSearch.filter(switcherWindows, query: "")
-        var selectedIDs: [String] = []
-        var selectedGroup: String?
-        let switcher = SwitcherPanel(screen: screen, onActivate: { _ in },
-                                      onSelect: { selectedIDs.append($0) },
-                                      onSelectGroup: { selectedGroup = $0 })
-        let initialIndex = switcherWindows.count - 1
-        switcher.show(results: switcherResults, selectedIndex: initialIndex)
-        switcher.contentView?.layoutSubtreeIfNeeded()
-        // Alternate the controller's direct step path and an unchanged inventory refresh.
-        // Counting allocations avoids flaky latency thresholds on virtualized Macs.
-        let initialBuilds = switcher.smokeRowBuildCount
-        let steps = 20
-        for index in 0..<steps {
-            if index.isMultiple(of: 2) {
-                switcher.updateSelection(index: index, resetHover: true)
-            } else {
-                switcher.update(results: switcherResults, selectedIndex: index)
-            }
-        }
-        let extraBuilds = switcher.smokeRowBuildCount - initialBuilds
-        print("Switcher: \(initialBuilds) initial rows, \(steps) selection steps, \(extraBuilds) additional rows built")
-        guard initialBuilds == switcherWindows.count, extraBuilds == 0,
-              switcher.smokeHighlightedIndices == [steps - 1], switcher.smokeLayoutIsValid else {
-            switcher.close()
-            sidebar.close()
-            return fail("switcher selection rebuilt rows, left stale highlights or failed to reveal the selection")
-        }
-        switcher.updateSelection(index: initialIndex, resetHover: true)
-        guard !switcher.smokeSearchCaret.visible, !switcher.smokeSearchCaret.blinking else {
-            switcher.close()
-            sidebar.close()
-            return fail("search caret must default to hidden")
-        }
-        switcher.show(results: switcherResults, selectedIndex: initialIndex, searchFocused: true)
-        switcher.contentView?.layoutSubtreeIfNeeded()
-        let emptyCaret = switcher.smokeSearchCaret
-        guard emptyCaret.visible, emptyCaret.blinking,
-              abs(emptyCaret.frame.width - 2) < 0.5, abs(emptyCaret.frame.height - 16) < 0.5,
-              abs(emptyCaret.frame.minX - emptyCaret.queryAlignmentRect.minX) < 0.5 else {
-            switcher.close()
-            sidebar.close()
-            return fail("empty search caret visibility or leading position mismatch: \(emptyCaret)")
-        }
-        switcher.update(results: switcherResults, selectedIndex: initialIndex, query: "smoke", searchFocused: true)
-        switcher.contentView?.layoutSubtreeIfNeeded()
-        let typedCaret = switcher.smokeSearchCaret
-        guard typedCaret.visible, typedCaret.blinking,
-              abs(typedCaret.frame.minX - typedCaret.queryAlignmentRect.maxX) < 0.5 else {
-            switcher.close()
-            sidebar.close()
-            return fail("typed search caret trailing position mismatch: \(typedCaret)")
-        }
-        switcher.update(results: switcherResults, selectedIndex: initialIndex)
-        guard !switcher.smokeSearchCaret.visible, !switcher.smokeSearchCaret.blinking else {
-            switcher.close()
-            sidebar.close()
-            return fail("search caret must hide and stop blinking after ordinary update")
-        }
-        let origin = switcher.smokeHoverOrigin
-        let initial = switcher.smokeLayoutIsValid && switcher.smokeHighlightedIndices == [initialIndex]
-        switcher.smokeMove(to: 0, pointer: origin)
-        let still = selectedIDs.isEmpty && switcher.smokeHighlightedIndices == [initialIndex]
-        switcher.smokeMove(to: 0, pointer: NSPoint(x: origin.x + 1, y: origin.y))
-        let moved = selectedIDs == [switcherWindows[0].id]
-        switcher.update(results: switcherResults, selectedIndex: 0)
-        let mouseSelected = switcher.smokeHighlightedIndices == [0]
-        switcher.update(results: switcherResults, selectedIndex: 1, resetHover: true)
-        let keyboardSelected = switcher.smokeHighlightedIndices == [1]
-        switcher.smokeMove(to: 0, pointer: switcher.smokeHoverOrigin)
-        let keyboardHeld = selectedIDs.count == 1 && switcher.smokeHighlightedIndices == [1]
-        switcher.smokeMove(to: 2, pointer: NSPoint(x: switcher.smokeHoverOrigin.x + 1,
-                                                   y: switcher.smokeHoverOrigin.y))
-        let movedAgain = selectedIDs == [switcherWindows[0].id, switcherWindows[2].id]
-        switcher.update(results: switcherResults, selectedIndex: 2)
-        let mouseSelectedAgain = switcher.smokeHighlightedIndices == [2]
-        switcher.show(results: switcherResults, selectedIndex: initialIndex)
-        switcher.smokeMove(to: 0, pointer: switcher.smokeHoverOrigin)
-        let reset = selectedIDs.count == 2 && switcher.smokeHighlightedIndices == [initialIndex]
-        let originalFrame = switcher.frame
-        let searchQuery = "smoke 199"
-        let searchWindows = WindowSearch.filter(switcherWindows, query: searchQuery)
-        switcher.update(results: searchWindows, selectedIndex: 0, resetHover: true, query: "  " + searchQuery + "  ",
-                        totalWindowCount: switcherWindows.count, language: .zh)
-        let searched = searchWindows.count == 1 && switcher.frame == originalFrame
-            && switcher.smokeSearchHeader.query == searchQuery && switcher.smokeSearchHeader.count == "1 个结果"
-            && !switcher.smokeSearchHeader.empty && switcher.smokeHighlightedIndices == [0]
-            && switcher.smokeSearchHighlightsAreValid
-        switcher.smokeMove(to: 0, pointer: switcher.smokeHoverOrigin)
-        let searchKeptSelection = selectedIDs.count == 2
-        switcher.update(results: [], selectedIndex: 0, query: "zzzz",
-                        totalWindowCount: switcherWindows.count, language: .zh)
-        let noResults = switcher.frame == originalFrame && switcher.smokeSearchHeader.empty
-            && switcher.smokeSearchHeader.count == "0 个结果" && switcher.smokeHighlightedIndices.isEmpty
-            && !switcher.smokeSearchHeader.hasSelection
-        switcher.update(results: switcherResults, selectedIndex: initialIndex, language: .en)
-        switcher.update(results: switcherResults, selectedIndex: initialIndex, query: " \t ", language: .en)
-        let cleared = switcher.smokeSearchHeader.query == "Type an app name or window title"
-            && switcher.smokeSearchHeader.count == "200 windows" && !switcher.smokeSearchHeader.empty
-            && switcher.smokeLayoutIsValid && switcher.smokeHighlightedIndices == [initialIndex]
-        let valid = initial && still && moved && mouseSelected && keyboardSelected
-            && keyboardHeld && movedAgain && mouseSelectedAgain && reset
-            && searched && searchKeptSelection && noResults && cleared
-        let longTitleWindows = [
-            WindowInfo(id: "long-title", appID: "chrome", appName: "Google Chrome",
-                       title: String(repeating: "OpenContexts window search and a long browser title — ", count: 20),
-                       processID: 0),
-            WindowInfo(id: "long-app", appID: "long-app",
-                       appName: String(repeating: "OpenContexts ", count: 20), title: "Open a document", processID: 0)
-        ]
-        let longTitleResults = WindowSearch.filter(longTitleWindows, query: "")
-        let longTitleSearchResults = WindowSearch.filter(longTitleWindows, query: "open")
-        for selected in longTitleWindows.indices {
-            switcher.update(results: longTitleResults, selectedIndex: selected)
-            let normalTextLayouts = switcher.smokeTextLayouts
-            switcher.update(results: longTitleSearchResults, selectedIndex: selected, query: "open")
-            guard switcher.smokeTextLayouts == normalTextLayouts else {
-                let searchedLayouts = switcher.smokeTextLayouts
-                switcher.hideSwitcher()
-                switcher.close()
-                sidebar.close()
-                return fail("search changed long text layout: normal=\(normalTextLayouts) search=\(searchedLayouts)")
-            }
-        }
-        switcher.updateSelection(index: 0, resetHover: true)
-        guard switcher.smokeSearchHighlightsAreValid, switcher.smokeHighlightedIndices == [0] else {
-            switcher.close()
-            sidebar.close()
-            return fail("reused rows lost search highlights after a selection change")
-        }
-        let desktopWindows = [
-            WindowInfo(id: "current-space", appID: "Editor", appName: "Editor", title: "Project", processID: 0,
-                       space: WindowSpace(id: 2, index: 2, isCurrent: true)),
-            WindowInfo(id: "other-space", appID: "Browser", appName: "Browser", title: "Project", processID: 0,
-                       space: WindowSpace(id: 1, index: 1, isCurrent: false))
-        ]
-        let grouped = WindowSwitcher.filter(desktopWindows, query: "", allSpaces: true)
-        switcher.show(results: grouped, selectedIndex: 1, groupBySpace: true, language: .zh)
-        switcher.contentView?.layoutSubtreeIfNeeded()
-        guard switcher.smokeSpaceHeaders == ["桌面 2 · 当前", "桌面 1"],
-              switcher.smokeHighlightedIndices == [1] else {
-            switcher.close()
-            sidebar.close()
-            return fail("desktop headers or window selection indices mismatch")
-        }
-        switcher.smokeMove(to: 0, pointer: NSPoint(x: switcher.smokeHoverOrigin.x + 1, y: switcher.smokeHoverOrigin.y))
-        guard selectedIDs.last == "current-space" else {
-            switcher.close()
-            sidebar.close()
-            return fail("desktop header intercepted window hover selection")
-        }
-        switcher.updateSelection(index: 0, resetHover: false)
-        guard switcher.smokeHighlightedIndices == [0],
-              switcher.smokeSelectedWindowLabel?.hasPrefix("Editor") == true else {
-            switcher.close()
-            sidebar.close()
-            return fail("desktop heading shifted result indices during selection")
-        }
-        switcher.update(results: WindowSwitcher.filter(desktopWindows, query: "browser", allSpaces: true),
-                        selectedIndex: 0, groupBySpace: true, query: "browser", language: .zh)
-        guard switcher.smokeSpaceHeaders == ["桌面 1"], switcher.smokeHighlightedIndices == [0] else {
-            switcher.close()
-            sidebar.close()
-            return fail("desktop search retained empty groups")
-        }
-        switcher.update(results: grouped, selectedIndex: 0, groupBySpace: false)
-        guard switcher.smokeSpaceHeaders.isEmpty else {
-            switcher.close()
-            sidebar.close()
-            return fail("desktop labels remained after disabling grouping")
-        }
-        let tabs = (0..<15).map {
-            let name = $0 == 0 ? String(repeating: "Long group name ", count: 10) : "Group \($0)"
-            return SwitcherPanel.GroupTab(group: WindowGroup(id: "group-\($0)", name: name), count: $0 == 2 ? 0 : 2)
-        }
-        let scope = SwitcherPanel.GroupScope(selectedID: tabs.last?.group.id, tabs: tabs,
-                                              windowGroupNames: [:], shortcut: nil)
-        switcher.update(results: grouped, selectedIndex: 1, scope: scope)
-        let groupButtons = switcher.smokeGroupButtons
-        guard groupButtons.count == tabs.count, !groupButtons[2].isEnabled, groupButtons[0].frame.width <= 200.5,
-              switcher.smokeSelectedGroupIsVisible, switcher.smokeModeControlIsVisible,
-              groupButtons.last?.layer?.backgroundColor == appAccentColor.cgColor,
-              switcher.smokeHighlightedIndices == [1] else {
-            switcher.close()
-            sidebar.close()
-            return fail("switcher group strip did not show the selected and empty groups")
-        }
-        groupButtons.first?.performClick(nil)
-        guard selectedGroup == tabs.first?.group.id else {
-            switcher.close()
-            sidebar.close()
-            return fail("switcher group selection did not reach the controller callback")
-        }
-        let groupName = "Smoke group"
-        switcher.update(results: grouped, selectedIndex: 1, language: .zh,
-                        scope: SwitcherPanel.GroupScope(selectedID: nil, tabs: tabs,
-                                                       windowGroupNames: [grouped[1].window.id: groupName], shortcut: nil))
-        guard switcher.smokeGroupButtons.isEmpty, switcher.smokeModeControlIsVisible,
-              switcher.smokeSelectedWindowLabel?.hasSuffix(groupName) == true else {
-            switcher.close()
-            sidebar.close()
-            return fail("all-windows view did not show the group control and window label")
-        }
-        switcher.update(results: grouped, selectedIndex: 1, language: .zh)
-        guard switcher.smokeGroupButtons.isEmpty, !switcher.smokeModeControlIsVisible,
-              switcher.smokeSelectedWindowLabel?.hasSuffix(groupName) == false else {
-            switcher.close()
-            sidebar.close()
-            return fail("switcher showed group controls or labels with groups disabled")
-        }
-        // Synthetic windows have no compositor IDs. These checks must never request capture access.
+        print("Sidebar: 200 windows, 20 selection steps, all row identities preserved")
+        sidebar.setSwitching(false)
         for mode in [WindowPreviewMode.snapshot, .live] {
-            switcher.update(results: Array(switcherResults.prefix(3)), selectedIndex: 1, previewMode: mode)
-            let buildsBeforeSelection = switcher.smokeRowBuildCount
-            switcher.updateSelection(index: 2, resetHover: true)
             sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                            alwaysVisible: true, fullscreen: false, position: .right, previewMode: mode)
-            guard switcher.smokePreviewLayoutIsValid, switcher.smokeHighlightedIndices == [2],
-                  switcher.smokeRowBuildCount == buildsBeforeSelection, sidebar.smokeEdgeTargetsAreValid,
-                  sidebar.smokeNaturalContentHeight == 82 else {
+            guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeNaturalContentHeight == 82 else {
                 return fail("preview hit regions or no-permission fallback failed")
             }
         }
-        switcher.hideSwitcher()
-        switcher.close()
         sidebar.close()
-        return valid ? true : fail("switcher layout mismatch: \(switcher.smokeLayoutDescription)")
-    }
-
-    private static func checkSwitcherEditing(_ windows: [WindowInfo]) -> Bool {
-        let id = "OpenContexts-tests-" + UUID().uuidString
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id)
-        guard let defaults = UserDefaults(suiteName: id) else { return false }
-        defer {
-            defaults.removePersistentDomain(forName: id)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        let store = GroupStore(fileURL: folder.appendingPathComponent("test.json"))
-        store.reconcile(windows)
-        let settings = AppSettings(defaults: defaults)
-        settings.setSwitcherGroupsEnabled(true)
-        let editor = SwitcherEditor(store: store, settings: settings, onBegin: { _ in }, onEnd: {})
-        editor.begin(windows[2].id)
-        editor.drop(on: windows[0].id, after: false)
-        editor.finish()
-        guard settings.switcherUsesSidebarOrder,
-              store.orderedWindowIDs == [windows[2].id, windows[0].id, windows[1].id] else { return false }
-        editor.begin(windows[2].id)
-        editor.drop(on: windows[0].id, after: true)
-        editor.finish()
-        guard store.orderedWindowIDs == [windows[0].id, windows[2].id, windows[1].id] else { return false }
-        store.createGroup(name: "Work")
-        let menu = editor.menu(for: windows[2].id)
-        menu.performActionForItem(at: 0)
-        guard store.isPinned(id: windows[2].id), let groups = menu.items[1].submenu else { return false }
-        groups.performActionForItem(at: 1)
-        editor.begin(windows[2].id)
-        defer { editor.finish() }
-        return !editor.canDrop(on: windows[0].id)
-            && store.groupIDsByWindowID[windows[2].id] == store.groups.last?.id
-            && store.isPinned(id: windows[2].id)
+        return true
     }
 
     private static func edgeFrame(_ frame: NSRect, in area: NSRect,

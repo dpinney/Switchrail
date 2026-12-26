@@ -36,8 +36,9 @@ CONFIG
     openssl pkcs12 -export -name "Switchrail Local Signing" -inkey signing.pem -in signing.crt \
         -passin fd:3 -passout fd:4 3<<<"$password" 4<<<"$password" -out signing.p12
     # Feed the temporary import password over stdin, never through process arguments.
+    echo "Saving the Switchrail signing key in Keychain." >&2
     printf 'import signing.p12 -f pkcs12 -k "%s" -P %s -x -T /usr/bin/codesign\n' \
-        "$keychain" "$password" | security -qi >/dev/null
+        "$keychain" "$password" | security -qi >/dev/null || fail "The Keychain import failed."
     openssl x509 -in signing.crt -noout -sha1 -fingerprint | cut -d= -f2 | tr -d ':'
 )
 
@@ -71,7 +72,11 @@ verify_signer() {
 sign_bundle() {
     local app="$1" framework="$1/Contents/Frameworks/Sparkle.framework"
     local version="$framework/Versions/B"
-    local args=(--force --sign "$2" --keychain "$3")
+    # Recheck the exact fingerprint in the selected keychain. Let codesign
+    # resolve it via the normal search list, independent of keychain path aliases.
+    signing_choices "$3" | grep -F "$2 " >/dev/null || fail "The selected signing identity is unavailable."
+    echo "Signing Switchrail and its helper tools."
+    local args=(--force --sign "$2")
     if [[ "$4" == 'Developer ID Application:'* ]]; then args+=(--options runtime --timestamp); fi
     # Sign nested code inside out, matching build-app.sh.
     codesign "${args[@]}" "$version/XPCServices/Installer.xpc"

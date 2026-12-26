@@ -92,6 +92,9 @@ final class AppSettings: ObservableObject {
     nonisolated static let defaultSidebarWidth = 188.0
     nonisolated static let sidebarWidthRange = 94.0...376.0
 
+    static let keyboardScales = [1.0, 1.25, 1.5]
+    @Published private(set) var centerKeyboardSidebar: Bool
+    @Published private(set) var keyboardScale: Double
     @Published private(set) var sidebarMode: SidebarVisibilityMode
     @Published private(set) var sidebarPosition: SidebarPosition
     @Published private(set) var sidebarItemDisplayMode: SidebarItemDisplayMode
@@ -171,6 +174,9 @@ final class AppSettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        centerKeyboardSidebar = defaults.object(forKey: "centerKeyboardSidebar") as? Bool ?? true
+        let scale = defaults.double(forKey: "keyboardScale")
+        keyboardScale = Self.keyboardScales.contains(scale) ? scale : 1.25
         sidebarPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "sidebarPreviewMode") ?? "") ?? .off
         switcherPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "switcherPreviewMode") ?? "") ?? .off
         sidebarUsesSavedOrder = defaults.object(forKey: "sidebarUsesSavedOrder") as? Bool ?? true
@@ -231,6 +237,17 @@ final class AppSettings: ObservableObject {
            }) {
             groupModeShortcut = shortcut
         }
+    }
+
+    func setCenterKeyboardSidebar(_ enabled: Bool) {
+        centerKeyboardSidebar = enabled
+        defaults.set(enabled, forKey: "centerKeyboardSidebar")
+    }
+
+    func setKeyboardScale(_ scale: Double) {
+        guard Self.keyboardScales.contains(scale) else { return }
+        keyboardScale = scale
+        defaults.set(scale, forKey: "keyboardScale")
     }
 
     func setSidebarMode(_ mode: SidebarVisibilityMode) {
@@ -396,6 +413,15 @@ final class AppSettings: ObservableObject {
         let suite = "OpenContexts.self-check.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { return false }
         defer { defaults.removePersistentDomain(forName: suite) }
+        let keyboard = AppSettings(defaults: defaults)
+        guard keyboard.centerKeyboardSidebar, keyboard.keyboardScale == 1.25 else { return false }
+        keyboard.setCenterKeyboardSidebar(false)
+        keyboard.setKeyboardScale(1.5)
+        keyboard.setKeyboardScale(.nan)
+        let restored = AppSettings(defaults: defaults)
+        guard !restored.centerKeyboardSidebar, restored.keyboardScale == 1.5 else { return false }
+        defaults.set(0.05, forKey: "keyboardScale")
+        guard AppSettings(defaults: defaults).keyboardScale == 1.25 else { return false }
         let initial = AppSettings(defaults: defaults)
         guard initial.sidebarPreviewMode == .off, initial.switcherPreviewMode == .off,
               initial.sidebarUsesSavedOrder, !initial.switcherUsesSidebarOrder,

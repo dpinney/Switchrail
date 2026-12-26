@@ -4,6 +4,7 @@ import OpenContextsCore
 /// Local commands exist only while a sidebar panel owns keyboard focus.
 enum SidebarKey: Equatable {
     case step(Int, groups: Bool), move(Int, across: Bool), jump(end: Bool)
+    case window(WindowCommand), search
     case open, cancel, pin, newWindow, close, newGroup(withWindow: Bool), rename, deleteGroup, help
 
     static func command(code: UInt16, flags: NSEvent.ModifierFlags, bottom: Bool,
@@ -20,6 +21,28 @@ enum SidebarKey: Equatable {
         }
         // Follow the user's keyboard layout for letters. In particular, a key that
         // produces Z on AZERTY must not close a window just because of its position.
+        if let key = characters?.lowercased() {
+            if modifiers == .command && key == "f" { return .search }
+            if modifiers == .command && key == "m" { return .window(.minimize) }
+            if modifiers.isEmpty {
+                switch key {
+                case "j": return .step(1, groups: false)
+                case "k": return .step(-1, groups: false)
+                case "m": return .window(.minimize)
+                case "u": return .window(.restore)
+                case "z": return .window(.zoom)
+                case "f": return .window(.fullscreen)
+                case "h": return .window(.leftHalf)
+                case "l": return .window(.rightHalf)
+                case "c": return .window(.center)
+                case "s": return .search
+                case "n": return .newWindow
+                case "g": return .newGroup(withWindow: false)
+                case "r": return .rename
+                default: break
+                }
+            }
+        }
         let code = logicalKey(code, characters: characters)
         if code == 5, modifiers == [.command, .shift] { return .newGroup(withWindow: true) }
         if code == 44, modifiers == .shift { return .help }
@@ -85,6 +108,12 @@ enum SidebarKey: Equatable {
                   command(code: 51, flags: .command, bottom: bottom) == .deleteGroup,
                   command(code: 51, flags: [], bottom: bottom) == nil else { return false }
         }
+        for (letter, command) in ["h": WindowCommand.leftHalf, "l": .rightHalf, "c": .center,
+                                  "m": .minimize, "u": .restore, "z": .zoom, "f": .fullscreen] {
+            guard Self.command(code: 0, flags: [], bottom: false, characters: letter) == .window(command),
+                  Self.command(code: 0, flags: .control, bottom: true, characters: letter) == nil,
+                  !Self.window(command).repeats else { return false }
+        }
         return !Self.close.repeats && !Self.deleteGroup.repeats && !Self.newWindow.repeats && !Self.pin.repeats
     }
 }
@@ -110,7 +139,10 @@ final class SidebarKeyboardController {
         self.allowEdit = allowEdit
     }
 
-    func begin(in panel: SidebarPanel) {
+    var selected: SidebarTarget? { cursor.selected }
+    var startSearch: (() -> Bool)?
+
+    func begin(in panel: SidebarPanel, selection: String? = nil) {
         guard self.panel == nil else { return }
         self.panel = panel
         cursor = SidebarCursor()
@@ -118,7 +150,7 @@ final class SidebarKeyboardController {
         panel.onKeyboardDismiss = { [weak self] in self?.end() }
         render()
         guard panel.beginKeyboardFocus() else { end(); NSSound.beep(); return }
-        refresh(preferred: service.focusedWindowID.map(SidebarTarget.window))
+        refresh(preferred: (selection ?? service.focusedWindowID).map(SidebarTarget.window))
     }
 
     func end() {
@@ -163,6 +195,13 @@ final class SidebarKeyboardController {
                 if case .window = target, !settings.sidebarUsesSavedOrder { settings.setSidebarUsesSavedOrder(true) }
                 render()
             } else { NSSound.beep() }
+        case .search:
+            if startSearch?() != true { NSSound.beep() }
+        case .window(let action):
+            guard case let .window(id) = target else { NSSound.beep(); break }
+            service.perform(action, id: id) { ok in
+                if !ok { NSSound.beep() }
+            }
         case .pin:
             guard case let .window(id) = target else { NSSound.beep(); break }
             guard allowEdit() else { end(); break }
@@ -298,8 +337,11 @@ final class SidebarKeyboardController {
             (row, "Select a row"), (group + "  /  Tab", "Jump between groups"),
             ("⌥ " + row, "Reorder a window or group"), ("⌥ " + group, "Move a window between groups"),
             ("↩", "Open window, app or most recent window in group"), ("P", "Pin or unpin"),
-            ("⌘N", "New Window"), ("⌘W", "Close Window"), ("⌘G", "New Group"),
-            ("⇧⌘G", "Group selected window"), ("⌘R", "Rename Group"),
+            ("J / K", "Next / previous row"), ("S", "Search windows"),
+            ("H / L", "Left / right half"), ("C", "Center window"),
+            ("M / U", "Minimize / restore"), ("Z / F", "Zoom / full screen"),
+            ("N", "New Window"), ("⌘W", "Close Window"), ("G", "New Group"),
+            ("⇧⌘G", "Group selected window"), ("R", "Rename Group"),
             ("⌘⌫", "Delete Group"), ("Esc", "Cancel")
         ]
         return entries.map { $0.0 + "    " + L10n.text($0.1, language: language) }.joined(separator: "\n")

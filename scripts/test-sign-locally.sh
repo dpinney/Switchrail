@@ -7,6 +7,7 @@ source "$(dirname "$0")/sign-locally.sh"
 archive="${1:-dist/Switchrail.zip}"
 [[ -f "$archive" ]] || fail "Build and zip the ad hoc app first."
 root="$(mktemp -d "${TMPDIR:-/tmp}/switchrail-sign-test.XXXXXXXX")"
+root="$(cd "$root" && pwd -P)"
 test_keychain="$root/isolated.keychain-db"
 test_password="$(openssl rand -hex 32)"
 trap 'security delete-keychain "$test_keychain" >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
@@ -15,10 +16,11 @@ security unlock-keychain -p "$test_password" "$test_keychain"
 
 # Restrict this noninteractive CI authorization to the brand new test key.
 security() {
-    command security "$@"
+    command security "$@" || return 1
     if [[ "$1" == -qi ]]; then
+        echo "Configuring the throwaway CI signing key." >&2
         command security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
-            -k "$test_password" "$test_keychain" >/dev/null
+            -k "$test_password" "$test_keychain" >/dev/null || return 1
     fi
 }
 apps="$root/Test Applications"

@@ -152,3 +152,15 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "「プライバシーとセキュリティ」→「%@」でSwitchrailを選択します。「Finderに表示」でこのアプリを確認できます。";
 "Allow Switchrail to control windows before using global shortcuts." = "グローバルショートカットを使うには、Switchrailにウインドウの制御を許可してください。";
 "No windows found. Check the permission above." = "ウインドウが見つかりません。上記の権限を確認してください。";
+"Keyboard mode" = "キーボードモード";
+"Center the sidebar on screen" = "サイドバーを画面中央に表示";
+"Sidebar zoom" = "サイドバーの拡大率";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "切り替えキーを押したままReturnを押すと、サイドバーが開いたままになります。?でコマンドを表示します。";
+"At the edge" = "画面の端";
+"Quick switch" = "クイック切り替え";
+"The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "グループとピン留めは共通です。切り替え時の順序とプレビューは個別に設定できます。";
+"Next / previous row" = "次の行 / 前の行";
+"Left / right half" = "左半分 / 右半分";
+"Center window" = "ウインドウを中央に移動";
+"Minimize / restore" = "しまう / 戻す";
+"Zoom / full screen" = "拡大 / フルスクリーン";

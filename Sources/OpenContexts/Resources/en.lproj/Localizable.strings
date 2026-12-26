@@ -152,3 +152,15 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy.";
 "Allow Switchrail to control windows before using global shortcuts." = "Allow Switchrail to control windows before using global shortcuts.";
 "No windows found. Check the permission above." = "No windows found. Check the permission above.";
+"Keyboard mode" = "Keyboard mode";
+"Center the sidebar on screen" = "Center the sidebar on screen";
+"Sidebar zoom" = "Sidebar zoom";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.";
+"At the edge" = "At the edge";
+"Quick switch" = "Quick switch";
+"The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.";
+"Next / previous row" = "Next / previous row";
+"Left / right half" = "Left / right half";
+"Center window" = "Center window";
+"Minimize / restore" = "Minimize / restore";
+"Zoom / full screen" = "Zoom / full screen";

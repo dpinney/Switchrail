@@ -12,8 +12,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var sidebarWidth = CGFloat(AppSettings.defaultSidebarWidth)
     private let edgeWidth: CGFloat = 8
     private let rootView = NSView()
+    private let canvas = NSView()
     private let effect = NSView()
     private let scroll = SidebarScrollView()
+    private lazy var scrollTop = scroll.topAnchor.constraint(equalTo: effect.topAnchor)
+    private let searchIcon = NSImageView()
+    private let searchQuery = NSTextField(labelWithString: "")
+    private let searchCount = NSTextField(labelWithString: "")
+    private let emptyLabel = NSTextField(labelWithString: "")
     private let materialContent = NSView()
     private lazy var material = panelSurface(content: materialContent, fallback: .sidebar, radius: 14)
     private var materialConstraints: [NSLayoutConstraint] = []
@@ -71,7 +77,29 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var previewDrop: SidebarDrop?
     var onKeyboardEvent: ((NSEvent) -> Bool)?
     var onKeyboardDismiss: (() -> Void)?
+    var onBeginEditing: (() -> Void)?
+    var onSwitchingHover: ((String) -> Void)?
+    var windowGroupMenu: ((String) -> NSMenu?)?
+    var allowsSwitchingDrag = true
+    private(set) var isSwitching = false
+    var isEditingMenu: Bool { contextMenuOpen }
+    var isEditingDrag: Bool { dragging }
+    private var lastSwitchingPointer: NSPoint?
     private var keyboardActive = false
+    private var presenting: Bool { isSwitching || keyboardActive }
+    private struct KeyboardPresentation: Equatable {
+        var centered = false
+        var scale: CGFloat = 1
+        var query = ""
+        var matches = 0
+    }
+    private var keyboardPresentation = KeyboardPresentation()
+    private var keyboardZoom: CGFloat { presenting ? keyboardPresentation.scale : 1 }
+    private var centered: Bool { presenting && keyboardPresentation.centered }
+    private var searching: Bool { presenting && !keyboardPresentation.query.isEmpty }
+    private var searchHeight: CGFloat { searching ? 32 : 0 }
+    private var showingEmptyState: Bool { presenting && !hasVisibleContent }
+    private var searchWidth: CGFloat { searching || showingEmptyState ? 208 : 0 }
     private var keyboardSelection: SidebarTarget?
     private let keyboardRing = SidebarFocusRing(frame: .zero)
     private var keyboardClickPending = false
@@ -156,15 +184,46 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         scroll.documentView = stack
 
-        rootView.addSubview(effect)
+        rootView.addSubview(canvas)
+        canvas.addSubview(effect)
         effect.addSubview(material)
         materialContent.addSubview(scroll)
+        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        searchIcon.contentTintColor = .secondaryLabelColor
+        searchQuery.font = .systemFont(ofSize: 13, weight: .medium)
+        searchQuery.lineBreakMode = .byTruncatingHead
+        searchQuery.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        searchCount.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        searchCount.textColor = .secondaryLabelColor
+        searchCount.alignment = .right
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.lineBreakMode = .byTruncatingTail
+        for view in [searchIcon, searchQuery, searchCount, emptyLabel] as [NSView] {
+            view.isHidden = true
+            view.translatesAutoresizingMaskIntoConstraints = false
+            materialContent.addSubview(view)
+        }
         contentView = rootView
+        let countTrailing = searchCount.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -10)
+        countTrailing.priority = .defaultHigh
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: effect.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: effect.bottomAnchor)
+            scrollTop,
+            scroll.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+            searchIcon.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 10),
+            searchIcon.centerYAnchor.constraint(equalTo: effect.topAnchor, constant: 16),
+            searchIcon.widthAnchor.constraint(equalToConstant: 14),
+            searchIcon.heightAnchor.constraint(equalToConstant: 14),
+            searchQuery.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 6),
+            searchQuery.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
+            searchCount.leadingAnchor.constraint(equalTo: searchQuery.trailingAnchor, constant: 6),
+            countTrailing,
+            searchCount.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            emptyLabel.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            emptyLabel.widthAnchor.constraint(equalTo: scroll.widthAnchor, multiplier: 0.92)
         ])
         configurePosition()
         layoutPanel()
@@ -192,12 +251,66 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     var keyboardRows: [SidebarTarget] { keyboardItems.map(\.target) }
 
+    /// Values may arrive before the shortcut opens. Never move the ordinary
+    /// sidebar until one of the two keyboard sessions is actually on screen.
+    func setKeyboardPresentation(centered: Bool, scale: CGFloat, query: String, matches: Int) {
+        let next = KeyboardPresentation(centered: centered, scale: min(1.5, max(1, scale)),
+                                        query: query, matches: matches)
+        guard next != keyboardPresentation else { return }
+        let previous = keyboardPresentation
+        keyboardPresentation = next
+        guard presenting else { return }
+        if previous.centered != centered || previous.scale != next.scale
+            || previous.query.isEmpty != query.isEmpty {
+            configurePresentation()
+            layoutPanel()
+            layoutDocumentView()
+        } else {
+            updateSearchLabels()
+        }
+    }
+
+    private func updateSearchLabels() {
+        searchIcon.isHidden = !searching
+        searchQuery.isHidden = !searching
+        searchCount.isHidden = !searching
+        searchQuery.stringValue = searching ? keyboardPresentation.query : ""
+        searchCount.stringValue = searching ? String(keyboardPresentation.matches) : ""
+        searchQuery.setAccessibilityLabel(L10n.text("Search windows", language: language))
+        emptyLabel.stringValue = L10n.text("No matching windows", language: language)
+        emptyLabel.isHidden = !showingEmptyState
+        scroll.isHidden = showingEmptyState
+    }
+
+    private func configurePresentation() {
+        if !presenting {
+            keyboardPresentation = KeyboardPresentation()
+            setKeyboardSelection(nil)
+        }
+        updateSearchLabels()
+        configurePosition()
+        configureBottomItemWidths()
+    }
+
+    /// Cmd-Tab receives its input from the event tap. Only explicit sidebar
+    /// navigation makes this nonactivating panel key.
+    func setSwitching(_ active: Bool) {
+        guard active != isSwitching else { return }
+        isSwitching = active
+        lastSwitchingPointer = active ? NSEvent.mouseLocation : nil
+        configurePresentation()
+        setShortcutExpanded(presenting)
+        layoutDocumentView()
+    }
+
     /// Keep pointer-only use nonactivating. The panel receives keys only during
     /// explicit navigation, without activating Switchrail over the user's app.
     func beginKeyboardFocus() -> Bool {
-        guard !dragging, !contextMenuOpen, hasVisibleContent, !keyboardRows.isEmpty else { return false }
+        guard !dragging, !contextMenuOpen,
+              !keyboardRows.isEmpty || !keyboardPresentation.query.isEmpty else { return false }
         if keyboardActive { return isKeyWindow }
         keyboardActive = true
+        configurePresentation()
         setShortcutExpanded(true)
         layoutDocumentView()
         makeKeyAndOrderFront(nil)
@@ -230,11 +343,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         keyboardClickPending = false
         keyboardMonitors.forEach(NSEvent.removeMonitor)
         keyboardMonitors = []
-        setKeyboardSelection(nil)
+        configurePresentation()
         // Ordering out lets AppKit hand keyboard focus back to the previous app.
         // setShortcutExpanded restores an always-visible panel in the same turn.
         if isKeyWindow { orderOut(nil) }
-        setShortcutExpanded(false)
+        setShortcutExpanded(presenting)
+        layoutDocumentView()
     }
 
     private func dismissKeyboardFocus() {
@@ -287,9 +401,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     var isShortcutExpanded: Bool { hoverState.isShortcutExpanded }
-    var canDismissShortcut: Bool { isShortcutExpanded && !contextMenuOpen && !dragging }
+    var canDismissShortcut: Bool { isShortcutExpanded && !isSwitching && !contextMenuOpen && !dragging }
 
     func setShortcutExpanded(_ expanded: Bool) {
+        if !expanded && isSwitching { return }
         if !expanded && keyboardActive { dismissKeyboardFocus(); return }
         hoverState.setShortcutExpanded(expanded)
         layoutPanel()
@@ -306,6 +421,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     override func close() {
+        setSwitching(false)
         dismissKeyboardFocus()
         hoverTimer?.invalidate()
         hoverTimer = nil
@@ -329,8 +445,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             || self.sidebarWidth != sidebarWidth
         if self.enabled != enabled {
             hoverState = SidebarHoverState()
-            if keyboardActive { hoverState.setShortcutExpanded(true) }
-            if enabled || keyboardActive {
+            if presenting { hoverState.setShortcutExpanded(true) }
+            if enabled || presenting {
                 startHoverPolling()
             } else {
                 hoverTimer?.invalidate()
@@ -407,7 +523,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             $0.id != GroupStore.ungroupedID
                 || (showUngrouped && !windowsByGroup[$0.id, default: []].isEmpty)
         }
+        let hadVisibleContent = hasVisibleContent
         hasVisibleContent = !visibleGroups.isEmpty || !windowlessApps.isEmpty || showCreateGroup
+        if presenting && (hadVisibleContent != hasVisibleContent || languageChanged) {
+            updateSearchLabels()
+            configurePosition()
+        }
         let standaloneCreate = showCreateGroup && !visibleGroups.contains { $0.id == GroupStore.ungroupedID }
         if standaloneCreate {
             let button = makeCreateButton(compact: position == .bottom || itemDisplayMode == .icon)
@@ -521,6 +642,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         contextMenuOpen = true
+        onBeginEditing?()
         updateHover(pointer: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
     }
 
@@ -550,6 +672,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             // A rebuilt menu owns new items. Ignore late answers for discarded ones.
             guard let close, close.menu != nil else { return }
             close.isEnabled = enabled
+        }
+        if let groups = windowGroupMenu?(target.id) {
+            let move = menu.addItem(withTitle: L10n.text("Move to Group", language: language),
+                                    action: nil, keyEquivalent: "")
+            move.submenu = groups
         }
         menu.addItem(.separator())
         let windows = renderedGroups.flatMap { renderedWindows[$0.id, default: []] }
@@ -654,8 +781,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func layoutPanel() {
-        guard enabled || isShortcutExpanded, hasVisibleContent else {
-            if keyboardActive { dismissKeyboardFocus(); return }
+        guard enabled || isShortcutExpanded, hasVisibleContent || presenting else {
             hoverState = SidebarHoverState()
             if !enabled {
                 hoverTimer?.invalidate()
@@ -683,6 +809,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             }
             if !frame.approximatelyEquals(target) { setFrame(target, display: false) }
         }
+        // Scale the coordinate space of the native controls, including their
+        // hit tests and the scroll view, without transforming the window itself.
+        canvas.frame = rootView.bounds
+        canvas.bounds = NSRect(x: 0, y: 0, width: rootView.bounds.width / keyboardZoom,
+                               height: rootView.bounds.height / keyboardZoom)
     }
 
     // The Dock can leave a thin activation strip even when hidden. Include that
@@ -695,36 +826,47 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private var displayArea: NSRect {
-        fullscreen ? displayScreen.frame
-            : Self.usableArea(frame: displayScreen.frame, visible: displayScreen.visibleFrame)
+        let screen = displayScreen.frame
+        if fullscreen && !presenting { return screen }
+        let usable = Self.usableArea(frame: screen, visible: displayScreen.visibleFrame)
+        guard presenting else { return usable }
+        let safe = displayScreen.safeAreaInsets
+        return usable.intersection(NSRect(x: screen.minX + safe.left, y: screen.minY + safe.bottom,
+                                          width: screen.width - safe.left - safe.right,
+                                          height: screen.height - safe.top - safe.bottom))
+    }
+
+    private var columnWidth: CGFloat {
+        max(searchWidth, itemDisplayMode == .icon ? 44 : sidebarWidth)
     }
 
     private func sidebarFrames() -> (edge: NSRect, expanded: NSRect) {
         let area = displayArea
-        let height = min(naturalContentHeight, area.height)
-        let y: CGFloat = switch verticalAlignment {
+        let contentHeight: CGFloat = showingEmptyState ? 44 : naturalContentHeight
+        let height = min(((contentHeight + searchHeight) * keyboardZoom).rounded(.up), area.height)
+        let y: CGFloat = switch centered ? .center : verticalAlignment {
         case .top: area.maxY - height
         case .center: area.midY - height / 2
         case .bottom: area.minY
         }
-        let expandedWidth = itemDisplayMode == .icon ? CGFloat(44) : sidebarWidth
+        let logicalWidth = position == .bottom ? max(searchWidth, naturalContentWidth) : columnWidth
+        let width = min(area.width, logicalWidth * keyboardZoom)
+        let centerX = area.midX - width / 2
         switch position {
         case .left:
             return (
                 NSRect(x: area.minX, y: y, width: edgeWidth, height: height),
-                NSRect(x: area.minX, y: y, width: expandedWidth, height: height)
+                NSRect(x: centered ? centerX : area.minX, y: y, width: width, height: height)
             )
         case .right:
             return (
                 NSRect(x: area.maxX - edgeWidth, y: y, width: edgeWidth, height: height),
-                NSRect(x: area.maxX - expandedWidth, y: y, width: expandedWidth, height: height)
+                NSRect(x: centered ? centerX : area.maxX - width, y: y, width: width, height: height)
             )
         case .bottom:
-            let width = min(naturalContentWidth, area.width)
-            let x = area.midX - width / 2
             return (
-                NSRect(x: x, y: area.minY, width: width, height: edgeWidth),
-                NSRect(x: x, y: area.minY, width: width, height: height)
+                NSRect(x: centerX, y: area.minY, width: width, height: edgeWidth),
+                NSRect(x: centerX, y: centered ? y : area.minY, width: width, height: height)
             )
         }
     }
@@ -748,6 +890,17 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func updateHover(pointer: CGPoint, now: TimeInterval) {
+        if isSwitching {
+            defer { lastSwitchingPointer = pointer }
+            guard pointer != lastSwitchingPointer, !contextMenuOpen, !dragging,
+                  frame.contains(pointer), NSEvent.pressedMouseButtons == 0,
+                  let parent = rootView.superview,
+                  let row = rootView.hitTest(parent.convert(convertPoint(fromScreen: pointer), from: nil)) as? SidebarItemView,
+                  case let .window(id, _) = row.style,
+                  keyboardSelection != .window(id) else { return }
+            onSwitchingHover?(id)
+            return
+        }
         guard !keyboardActive, enabled || isShortcutExpanded, hasVisibleContent else { return }
         let frames = sidebarFrames()
         if hoverState.update(pointer: pointer, edgeFrame: frames.edge, expandedFrame: frames.expanded,
@@ -763,6 +916,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func destinationDraggingChanged(_ active: Bool, restorePreview: Bool) {
+        guard !active || !isSwitching || allowsSwitchingDrag else { return }
         destinationDragging = active
         if restorePreview { restorePreviewOrder() }
         updateDraggingState()
@@ -772,6 +926,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let active = sourceDragging || destinationDragging
         guard dragging != active else { return }
         dragging = active
+        if active { onBeginEditing?() }
         if active && keyboardActive { keyboardClickPending = true }
         updateHover(pointer: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
         guard !active else {
@@ -866,6 +1021,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func proposedDrop(_ sender: NSDraggingInfo) -> SidebarDrop? {
+        guard !isSwitching || allowsSwitchingDrag else { return nil }
         let pasteboard = sender.draggingPasteboard
         let point = stack.convert(sender.draggingLocation, from: nil)
         let coordinate = position == .bottom ? point.x : point.y
@@ -1018,6 +1174,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         NSLayoutConstraint.deactivate(positionConstraints)
         stackCrossAxisConstraint?.isActive = false
         let bottom = position == .bottom
+        scrollTop.constant = searchHeight
         stack.orientation = bottom ? .horizontal : .vertical
         stack.alignment = bottom ? .centerY : .leading
         stack.spacing = 0
@@ -1025,11 +1182,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         // Extend only the material past the attached edge. Its rounded ends must never
         // clip a target or leave a transparent hole at a physical screen corner.
         NSLayoutConstraint.deactivate(materialConstraints)
+        let overhang: CGFloat = centered ? 0 : 14
         materialConstraints = [
-            material.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: position == .left ? -14 : 0),
-            material.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: position == .right ? 14 : 0),
+            material.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: position == .left ? -overhang : 0),
+            material.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: position == .right ? overhang : 0),
             material.topAnchor.constraint(equalTo: effect.topAnchor),
-            material.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: bottom ? 14 : 0)
+            material.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: bottom ? overhang : 0)
         ]
         NSLayoutConstraint.activate(materialConstraints)
         switch position {
@@ -1039,6 +1197,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             effect.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         case .bottom:
             effect.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        }
+        if centered {
+            effect.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner,
+                                           .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         }
         scroll.horizontalBar = bottom
         scroll.hasVerticalScroller = !bottom
@@ -1050,20 +1212,20 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             : stack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
         if bottom {
             positionConstraints = [
-                effect.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-                effect.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+                effect.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
+                effect.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
                 // The hidden reveal strip is only 8 pt high. Keep the rows at their expanded height.
-                effect.heightAnchor.constraint(equalToConstant: 44),
-                effect.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)
+                effect.heightAnchor.constraint(equalToConstant: 44 + searchHeight),
+                effect.bottomAnchor.constraint(equalTo: canvas.bottomAnchor)
             ]
         } else {
             positionConstraints = [
-                effect.widthAnchor.constraint(equalToConstant: itemDisplayMode == .icon ? 44 : sidebarWidth),
-                effect.topAnchor.constraint(equalTo: rootView.topAnchor),
-                effect.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+                effect.widthAnchor.constraint(equalToConstant: min(displayArea.width / keyboardZoom, columnWidth)),
+                effect.topAnchor.constraint(equalTo: canvas.topAnchor),
+                effect.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
                 position == .left
-                    ? effect.leadingAnchor.constraint(equalTo: rootView.leadingAnchor)
-                    : effect.trailingAnchor.constraint(equalTo: rootView.trailingAnchor)
+                    ? effect.leadingAnchor.constraint(equalTo: canvas.leadingAnchor)
+                    : effect.trailingAnchor.constraint(equalTo: canvas.trailingAnchor)
             ]
         }
         NSLayoutConstraint.activate(positionConstraints)
@@ -1082,7 +1244,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let area = displayArea
         let items = sidebarRows.filter { $0.style.isItem }
         let headers = stack.arrangedSubviews.filter { ($0 as? SidebarItemView)?.style.isItem != true }
-        let layout = BottomBarLayout(available: area.width,
+        let layout = BottomBarLayout(available: area.width / keyboardZoom,
                                      preferredWidths: items.map(\.preferredWidth),
                                      headerWidths: headers.map { view in
                                          guard let row = view as? SidebarItemView else { return 44 }
@@ -1119,7 +1281,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY))
         }
         scroll.reflectScrolledClipView(clip)
-        if keyboardActive { setKeyboardSelection(keyboardSelection) }
+        if presenting { setKeyboardSelection(keyboardSelection) }
     }
 
     private func createGroup() {
@@ -1156,6 +1318,56 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     var smokeRowsAreCompact: Bool {
         let rows = sidebarRows
         return !rows.isEmpty && rows.allSatisfy(\.smokeHeightIsValid)
+    }
+
+    func smokeKeyboardPresentationIsValid() -> Bool {
+        guard !presenting, isVisible, let row = windowRows.last,
+              case let .window(id, _) = row.style else { return false }
+        let originalFrame = frame
+        let originalHover = hoverState
+        let originalScroll = scroll.contentView.bounds.origin
+        let polling = hoverTimer != nil
+        defer {
+            setSwitching(false)
+            hoverState = originalHover
+            if !polling { smokeStopHoverPolling() }
+            scroll.contentView.scroll(to: originalScroll)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        setKeyboardPresentation(centered: true, scale: 1.5, query: "smoke", matches: windowRows.count)
+        guard frame == originalFrame else { return false }
+        setSwitching(true)
+        setKeyboardSelection(.window(id))
+        let rect = row.convert(row.bounds, to: rootView)
+        let point = rootView.convert(NSPoint(x: rect.midX, y: rect.midY), to: rootView.superview)
+        let area = displayArea
+        guard isVisible, !canBecomeKey, isShortcutExpanded, keyboardRing.superview === row,
+              abs(frame.midX - area.midX) <= 1, abs(frame.midY - area.midY) <= 1,
+              area.insetBy(dx: -1, dy: -1).contains(frame), !searchQuery.isHidden,
+              searchQuery.stringValue == "smoke", searchCount.stringValue == String(windowRows.count),
+              abs(rect.height - row.rowHeight * 1.5) <= 1,
+              rootView.hitTest(point) === row else { return false }
+        setKeyboardPresentation(centered: false, scale: 1.25, query: "", matches: 0)
+        guard keyboardRing.superview === row, searchQuery.isHidden,
+              abs(row.convert(row.bounds, to: rootView).height - row.rowHeight * 1.25) <= 1 else { return false }
+        setSwitching(false)
+        return frame.approximatelyEquals(originalFrame) && keyboardRing.superview == nil
+            && smokeRoundedCornersAreValid && !isSwitching && keyboardZoom == 1
+    }
+
+    func smokeEmptySearchIsValid() -> Bool {
+        guard !presenting, !isVisible, !hasVisibleContent else { return false }
+        let polling = hoverTimer != nil
+        defer {
+            setSwitching(false)
+            if !polling { smokeStopHoverPolling() }
+        }
+        setKeyboardPresentation(centered: true, scale: 1.5, query: "absent", matches: 0)
+        setSwitching(true)
+        guard isVisible, keyboardRows.isEmpty, !emptyLabel.isHidden, !searchQuery.isHidden,
+              searchCount.stringValue == "0", scroll.isHidden, frame.height > searchHeight else { return false }
+        setSwitching(false)
+        return !isVisible && !isShortcutExpanded && searchQuery.isHidden && emptyLabel.isHidden
     }
 
     func smokeKeyboardFocusIsValid() -> Bool {
@@ -1916,6 +2128,10 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         if case .group(let id) = style, id == GroupStore.ungroupedID { return }
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - origin.x, point.y - origin.y) > 3 else { return }
+        if let panel = window as? SidebarPanel, panel.isSwitching && !panel.allowsSwitchingDrag {
+            mouseDownPoint = nil
+            return
+        }
         let item = NSPasteboardItem()
         switch style {
         case .app, .appHeader:
