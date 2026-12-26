@@ -529,13 +529,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let groupWarning = groupStore.persistenceErrorDetail
-        let image = NSImage(systemSymbolName: groupWarning == nil ? "rectangle.stack" : "exclamationmark.triangle",
-                            accessibilityDescription: "OpenContexts")
+        let image = groupWarning == nil
+            ? SwitchrailIcon.menuBar
+            : NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: groupWarning)
         image?.size = NSSize(width: 18, height: 18)
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = groupWarning
-        item.button?.setAccessibilityLabel(groupWarning ?? "OpenContexts")
+        item.button?.toolTip = groupWarning ?? "Switchrail"
+        item.button?.setAccessibilityLabel(groupWarning.map { "Switchrail — " + $0 } ?? "Switchrail")
         let menu = NSMenu()
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),

@@ -169,16 +169,16 @@ fi
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sparkle_framework" "$app/Contents/Frameworks/Sparkle.framework"
 
-cp assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+cp assets/AppIcon.icns "$app/Contents/Resources/Switchrail.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>OpenContexts</string>
     <key>CFBundleIdentifier</key><string>local.opencontexts.app</string>
-    <key>CFBundleName</key><string>Open Contexts</string>
-    <key>CFBundleDisplayName</key><string>Open Contexts</string>
-    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleName</key><string>Switchrail</string>
+    <key>CFBundleDisplayName</key><string>Switchrail</string>
+    <key>CFBundleIconFile</key><string>Switchrail</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$build_number</string>

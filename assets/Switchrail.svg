@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Switchrail</title>
+  <rect x="96" y="96" width="832" height="832" rx="208" fill="#B54426"/>
+  <g fill="none" stroke="#FFF4E6" stroke-width="60" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M344 464V392H704 M614 302L704 392L614 482"/>
+    <path d="M680 560V632H320 M410 722L320 632L410 542"/>
+  </g>
+</svg>

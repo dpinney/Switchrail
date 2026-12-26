@@ -230,7 +230,7 @@ struct SettingsView: View {
 
     private func saveRecoveryCopy() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "OpenContexts-groups-\(Int(Date().timeIntervalSince1970)).json"
+        panel.nameFieldStringValue = "Switchrail-groups-\(Int(Date().timeIntervalSince1970)).json"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {

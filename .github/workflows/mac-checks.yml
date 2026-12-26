@@ -8,6 +8,9 @@ on:
       - 'Tests/**'
       - 'Package.*'
       - 'scripts/build-app.sh'
+      - 'assets/AppIcon.*'
+      - 'assets/Switchrail*.svg'
+      - 'scripts/render-icons.sh'
       - '.github/workflows/mac-checks.yml'
   workflow_dispatch:
 
@@ -29,7 +32,7 @@ jobs:
           dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
   check:
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -38,13 +41,25 @@ jobs:
         run: swift test
       - name: Build and verify the app
         run: APP_ARCH=universal SIGNING_MODE=adhoc bash scripts/build-app.sh
+      - name: Verify the signed Switchrail bundle and icon sizes
+        run: |
+          mv dist/OpenContexts.app dist/Switchrail.app
+          codesign --verify --strict dist/Switchrail.app
+          icon=dist/Switchrail.app/Contents/Resources/Switchrail.icns
+          cmp "$icon" assets/AppIcon.icns
+          iconutil -c iconset "$icon" -o "$RUNNER_TEMP/Switchrail.iconset"
+          for size in 16 32 128 256 512; do
+            for scale in '' '@2x'; do
+              test -s "$RUNNER_TEMP/Switchrail.iconset/icon_${size}x${size}${scale}.png"
+            done
+          done
       - name: Check panels in AppKit
-        run: dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
+        run: dist/Switchrail.app/Contents/MacOS/OpenContexts --ui-self-check
       - name: Preserve the app bundle and framework links
-        run: ditto -c -k --keepParent dist/OpenContexts.app dist/OpenContexts.zip
+        run: ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: OpenContexts-universal-adhoc
-          path: dist/OpenContexts.zip
+          name: Switchrail-universal-adhoc
+          path: dist/Switchrail.zip
           retention-days: 14
           if-no-files-found: error

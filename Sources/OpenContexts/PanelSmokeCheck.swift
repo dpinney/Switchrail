@@ -6,6 +6,7 @@ import QuartzCore
 enum PanelSmokeCheck {
     static func run() -> Bool {
         _ = NSApplication.shared
+        guard SwitchrailIcon.selfCheck() else { return fail("invalid app or menu bar icon") }
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }

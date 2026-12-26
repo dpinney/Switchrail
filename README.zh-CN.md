@@ -1,10 +1,10 @@
 [English](README.md) | **简体中文**
 
-<h1 align="center"><img src="assets/AppIcon.png" alt="Open Contexts 图标" width="48" height="48" align="absbottom"> Open Contexts — 免费开源的 Mac 窗口切换器</h1>
+<h1 align="center"><img src="assets/AppIcon.png" alt="Switchrail 图标" width="48" height="48" align="absbottom"> Switchrail — 免费开源的 Mac 窗口切换器</h1>
 
-Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名或窗口标题搜索，提供常驻应用栏和可保存的窗口分组。用 `⌘Tab` 在单个窗口之间切换，在侧边栏按任务整理窗口，并自定义键盘快捷键。全部功能免费，无需账户或订阅。
+Switchrail 是**免费开源的 macOS 窗口切换器**，支持按应用名或窗口标题搜索，提供常驻应用栏和可保存的窗口分组。用 `⌘Tab` 在单个窗口之间切换，在侧边栏按任务整理窗口，并自定义键盘快捷键。全部功能免费，无需账户或订阅。
 
-[下载本分支的测试版](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [上游项目](https://github.com/zshnb/open-contexts)
+[下载本分支的测试版](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [上游项目 Open Contexts](https://github.com/zshnb/open-contexts)
 
 ## 本分支的改动
 
@@ -17,7 +17,7 @@ Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名�
 
 ## 在 Mac 上切换与整理窗口
 
-- **直接选择窗口。** macOS 原生 `⌘Tab` 在应用之间切换；Open Contexts 按最近使用顺序列出单个窗口，包括同一应用的多个窗口。
+- **直接选择窗口。** macOS 原生 `⌘Tab` 在应用之间切换；Switchrail 按最近使用顺序列出单个窗口，包括同一应用的多个窗口。
 - **随时访问窗口。** 将应用栏放在屏幕左侧、右侧或底部，选择始终显示或鼠标到达边缘时显示。
 - **按任务整理窗口。** 为代码、研究或聊天创建分组，拖动窗口归组、固定排列顺序，并在重启应用后保留分组。
 
@@ -53,8 +53,8 @@ Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名�
 | 键盘切换器 | 默认 `⌘Tab` 切换所有窗口，`Command + 反引号` 切换当前应用窗口，可在设置中自定义；支持 Shift 反向切换、方向键、`Esc` 与松开快捷键修饰键确认 |
 | 所有桌面窗口 | 在设置 → 通用中开启“显示所有桌面的窗口”，切换器按桌面显示标签和分割线；当前桌面置顶并按最近使用排序，其他桌面按桌面顺序排列，组内按应用名和窗口标题稳定排序 |
 | 切换器显示位置 | 在设置 → 通用中选择窗口切换器显示在所有显示器、仅主显示器，或焦点窗口所在的显示器，默认显示在所有显示器 |
-| 菜单栏图标 | 在设置 → 通用中隐藏图标；隐藏时从“应用程序”文件夹或聚焦搜索再次打开 Open Contexts 即可显示设置 |
-| 登录时自动打开 | 在设置 → 通用中开启“登录时自动打开”，登录 Mac 后自动启动 Open Contexts；如 macOS 要求批准，请在系统设置 → 通用 → 登录项中允许 |
+| 菜单栏图标 | 在设置 → 通用中隐藏图标；隐藏时从“应用程序”文件夹或聚焦搜索再次打开 Switchrail 即可显示设置 |
+| 登录时自动打开 | 在设置 → 通用中开启“登录时自动打开”，登录 Mac 后自动启动 Switchrail；如 macOS 要求批准，请在系统设置 → 通用 → 登录项中允许 |
 | 侧边栏快捷键 | 按 `⌃⌘B` 在鼠标所在屏幕保持展开侧边栏，即使显示模式设为关闭也能临时唤起；鼠标移入再移出、再次按下快捷键或按 `Esc` 恢复原显示模式。在设置 → 快捷键中可修改或禁用 |
 | 窗口搜索 | 按应用名或窗口标题搜索：按住切换器修饰键输入，松开即可切换；匹配文字黄色高亮 |
 | 搜索快捷键 | 在设置 → 通用中开启后，按 `⌥Space` 唤出切换器并直接输入过滤，按回车切换，无需按住修饰键。可在设置 → 快捷键中修改 |
@@ -75,17 +75,17 @@ Open Contexts 是**免费开源的 macOS 窗口切换器**，支持按应用名�
 
 ### 寻找 Contexts 或 AltTab 的替代工具？
 
-Open Contexts 复刻了 [Contexts](https://contexts.co/) 的应用栏和窗口切换体验，并加入可保存的自定义窗口分组。如果你需要免费开源的工具、紧凑的窗口标题列表和常驻侧边栏，可以考虑使用它。
+Switchrail 复刻了 [Contexts](https://contexts.co/) 的应用栏和窗口切换体验，并加入可保存的自定义窗口分组。如果你需要免费开源的工具、紧凑的窗口标题列表和常驻侧边栏，可以考虑使用它。
 
-Open Contexts 目前不支持触控板切换手势。全屏行为仍需在更多真实环境中验证。可阅读 [Mac 窗口切换器对比](https://opencontexts.app/zh/compare/)，按自己的工作方式选择工具。
+Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真实环境中验证。可阅读 [Mac 窗口切换器对比](https://opencontexts.app/zh/compare/)，按自己的工作方式选择工具。
 
 ## 试用本分支
 
 需要 macOS 13 或更高版本。测试版使用临时签名，未经 Apple 公证，可能被系统拦截。也可按下文说明从源代码构建。
 
-1. 登录 GitHub，打开一次成功的 [Mac app checks](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) 运行记录。在 Artifacts 下下载 **OpenContexts-universal-adhoc**，解压后再解压其中的 `OpenContexts.zip`。
-2. 退出正在运行的 Open Contexts。两个版本共用偏好设置和分组数据。要切换回上游版本，建议先备份 `~/Library/Application Support/OpenContexts/groups.json`。
-3. 启动 `OpenContexts.app`，通过菜单栏图标打开设置，按提示授予辅助功能权限。更换临时签名版本时可能需要重新授权。
+1. 登录 GitHub，打开一次成功的 [Mac app checks](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) 运行记录。在 Artifacts 下下载 **Switchrail-universal-adhoc**，解压后再解压其中的 `Switchrail.zip`。
+2. 退出正在运行的 Open Contexts 或 Switchrail。两个版本共用偏好设置和分组数据。要切换回上游版本，建议先备份 `~/Library/Application Support/OpenContexts/groups.json`。
+3. 启动 `Switchrail.app`，通过菜单栏图标打开设置，按提示授予辅助功能权限。更换临时签名版本时可能需要重新授权。
 
 从菜单栏选择「查看本分支构建…」即可打开本分支的 GitHub Actions 页面。本版本不启动上游 Sparkle 更新器。
 
@@ -123,6 +123,8 @@ dist/OpenContexts.app/Contents/MacOS/OpenContexts --self-check
 dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
 open dist/OpenContexts.app
 ```
+
+为保持兼容，构建脚本保留原有输出路径。Mac 检查流程将同一签名应用打包为 `Switchrail.app`。若要从 SVG 重新生成图标，请在可通过命令行运行 Inkscape 的 Mac 上执行 `bash scripts/render-icons.sh`。
 
 `--ui-self-check` 需要已登录的图形会话。它会短暂创建并关闭侧栏和切换器，不会请求辅助功能权限或安装全局快捷键。
 

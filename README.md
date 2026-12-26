@@ -1,10 +1,10 @@
 **English** | [简体中文](README.zh-CN.md)
 
-<h1 align="center"><img src="assets/AppIcon.png" alt="Open Contexts icon" width="48" height="48" align="absbottom"> Open Contexts — Free, open-source Mac window switcher</h1>
+<h1 align="center"><img src="assets/AppIcon.png" alt="Switchrail icon" width="48" height="48" align="absbottom"> Switchrail — Free, open-source Mac window switcher</h1>
 
-Open Contexts is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
+Switchrail is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
 
-[Download a fork build](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [Upstream project](https://github.com/zshnb/open-contexts)
+[Download a fork build](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
 
 ## In this fork
 
@@ -25,11 +25,11 @@ Open **Settings → Views** to choose how the sidebar and the keyboard switcher 
 
 **Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin**, **Move to Group** or **Use Saved Order**. Drag within a group on the same desktop with search cleared. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
 
-**Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Open Contexts keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
+**Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Switchrail keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
 
 ## Switch between windows on Mac
 
-- **Select a window directly.** macOS `⌘Tab` switches between apps; Open Contexts lists individual windows in most recently used order, including multiple windows from the same app.
+- **Select a window directly.** macOS `⌘Tab` switches between apps; Switchrail lists individual windows in most recently used order, including multiple windows from the same app.
 - **Keep windows within reach.** Place the app bar on the left, right, or bottom edge of the screen, always visible or revealed when the pointer reaches the edge.
 - **Organize windows by task.** Create groups for coding, research, or chat. Drag windows into groups, pin their order, and retain your groups after restarting the app.
 
@@ -65,8 +65,8 @@ The window switcher defaults to most recently used order. You can continue selec
 | Keyboard switcher | Defaults to `⌘Tab` for all windows and `Command + backtick` for the current app; both shortcuts are customizable in Settings; supports Shift for reverse switching, arrow keys, `Esc`, and releasing a shortcut modifier to confirm |
 | All desktops | Enable Settings → General → Show windows from all desktops to group the switcher by desktop. Current desktops appear first in recent order; other desktops follow in desktop order, with windows sorted by app and title |
 | Switcher display | Choose in Settings → General whether the window switcher appears on all displays, only on the primary display, or on the display with the focused window. All displays is the default |
-| Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Open Contexts again from Applications or Spotlight to show Settings |
-| Open at login | Turn on Settings → General → Open at login to start Open Contexts when you log in. If macOS asks for approval, allow it in System Settings → General → Login Items |
+| Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Switchrail again from Applications or Spotlight to show Settings |
+| Open at login | Turn on Settings → General → Open at login to start Switchrail when you log in. If macOS asks for approval, allow it in System Settings → General → Login Items |
 | Sidebar shortcut | Press `⌃⌘B` to keep the sidebar open on the screen under the pointer, even when set to Off; move the pointer into the sidebar and away, press again, or press `Esc` to return to its visibility setting. Customize or disable it in Settings → Shortcuts |
 | Window search | Search by app name or window title: hold the switcher modifier, type, then release to switch; matches are highlighted in yellow |
 | Search shortcut | Enable it in Settings → General, then press `⌥Space` to open the switcher ready for typing, filter by name, and press Return to switch. No key needs to be held. Change the shortcut in Settings → Shortcuts |
@@ -87,17 +87,17 @@ Saved groups organize the window list; they do not reopen apps or restore deskto
 
 ### Looking for a Contexts or AltTab alternative?
 
-Open Contexts recreates the app bar and window switcher experience of [Contexts](https://contexts.co/) and adds saved custom window groups. It is worth considering if you want a free, open-source tool with a compact window title list and a persistent sidebar.
+Switchrail recreates the app bar and window switcher experience of [Contexts](https://contexts.co/) and adds saved custom window groups. It is worth considering if you want a free, open-source tool with a compact window title list and a persistent sidebar.
 
-Open Contexts currently does not support trackpad switching gestures. Full-screen behavior still needs verification in more real-world environments. See the [Mac window switcher comparison](https://opencontexts.app/compare/) to choose a tool that fits your workflow.
+Switchrail currently does not support trackpad switching gestures. Full-screen behavior still needs verification in more real-world environments. See the [Mac window switcher comparison](https://opencontexts.app/compare/) to choose a tool that fits your workflow.
 
 ## Try this fork
 
 Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc signed app without Apple notarization. Gatekeeper may block it. The [source build](#build-from-source) is another option.
 
-1. Sign in to GitHub and open a successful [Mac app checks run](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml). Under Artifacts, download **OpenContexts-universal-adhoc**. Extract both the artifact and the enclosed `OpenContexts.zip`.
-2. Quit any running copy of Open Contexts before launching this one. Both copies share preferences and group data. Keep a backup of `~/Library/Application Support/OpenContexts/groups.json` if you plan to switch back.
-3. Launch `OpenContexts.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
+1. Sign in to GitHub and open a successful [Mac app checks run](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml). Under Artifacts, download **Switchrail-universal-adhoc**. Extract both the artifact and the enclosed `Switchrail.zip`.
+2. Quit any running copy of Open Contexts or Switchrail before launching this one. Both copies share preferences and group data. Keep a backup of `~/Library/Application Support/OpenContexts/groups.json` if you plan to switch back.
+3. Launch `Switchrail.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
 
 **Updates.** Use **View Fork Builds…** in the menu bar to open this fork’s GitHub Actions builds. This copy leaves the upstream Sparkle updater disabled. Quit older copies before launching the new app.
 
@@ -135,6 +135,8 @@ dist/OpenContexts.app/Contents/MacOS/OpenContexts --self-check
 dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
 open dist/OpenContexts.app
 ```
+
+The build script retains the original output path for compatibility. The Mac checks package the same signed bundle as `Switchrail.app`. To regenerate the icon from the SVG sources, run `bash scripts/render-icons.sh` on a Mac with Inkscape on your PATH.
 
 `--ui-self-check` requires a logged-in graphical session. It briefly creates and closes the sidebar and switcher without requesting Accessibility permission or installing global keyboard shortcuts.
 
