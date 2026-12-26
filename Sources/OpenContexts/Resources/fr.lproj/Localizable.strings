@@ -132,3 +132,5 @@
 "Group changes are unsaved." = "Les modifications des groupes ne sont pas enregistrées.";
 "View Fork Builds…" = "Voir les versions de cette branche…";
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "Choisissez une touche autre que Maj, Retour, Entrée ou une touche de navigation entre les fenêtres.";
+"Save a Copy…" = "Enregistrer une copie…";
+"Quit Without Saving" = "Quitter sans enregistrer";

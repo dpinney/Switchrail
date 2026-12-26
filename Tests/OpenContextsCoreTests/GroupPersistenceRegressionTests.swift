@@ -64,6 +64,40 @@ final class GroupPersistenceRegressionTests: XCTestCase {
         XCTAssertEqual(GroupStore(fileURL: url).groups.last?.name, "Unsaved")
     }
 
+    func testQuitRetriesUnsavedChangesAndRecoveryCopyKeepsLiveEdits() throws {
+        let url = try temporaryFile()
+        let store = GroupStore(fileURL: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        store.createGroup(name: "Unwritten")
+        XCTAssertFalse(store.prepareToQuit())
+        let recovery = url.deletingLastPathComponent().appendingPathComponent("copy.json")
+        try store.saveRecoveryCopy(to: recovery)
+        XCTAssertEqual(GroupStore(fileURL: recovery).groups.last?.name, "Unwritten")
+        XCTAssertEqual(store.persistenceErrorOperation, .write)
+        store.createGroup(name: "Later")
+        XCTAssertThrowsError(try store.saveRecoveryCopy(to: recovery))
+        XCTAssertEqual(GroupStore(fileURL: recovery).groups.last?.name, "Unwritten")
+        try FileManager.default.removeItem(at: url)
+        XCTAssertTrue(store.prepareToQuit())
+        XCTAssertNil(store.persistenceErrorOperation)
+        XCTAssertEqual(GroupStore(fileURL: url).groups.last?.name, "Later")
+    }
+
+    func testReadOnlyRecoveryPreservesRawDataAndQuitDoesNotOverwrite() throws {
+        let url = try temporaryFile()
+        let damaged = Data([0, 1, 2, 255])
+        try damaged.write(to: url)
+        let store = GroupStore(fileURL: url)
+        XCTAssertTrue(store.isReadOnly)
+        XCTAssertThrowsError(try store.saveRecoveryCopy(to: url))
+        let recovery = url.deletingLastPathComponent().appendingPathComponent("copy.json")
+        try store.saveRecoveryCopy(to: recovery)
+        XCTAssertEqual(try Data(contentsOf: recovery), damaged)
+        XCTAssertTrue(store.prepareToQuit())
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+        XCTAssertEqual(store.persistenceErrorOperation, .read)
+    }
+
     func testLateDocumentReplacesInitialPlaceholderAndSurvivesRestart() throws {
         let url = try temporaryFile()
         let doc = "file:///project.txt"

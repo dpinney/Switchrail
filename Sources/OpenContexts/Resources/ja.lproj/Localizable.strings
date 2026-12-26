@@ -132,3 +132,5 @@
 "Group changes are unsaved." = "グループの変更が保存されていません。";
 "View Fork Builds…" = "このフォークのビルドを表示…";
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "Shift、Return、Enter、ウインドウの移動キー以外のキーを選択してください。";
+"Save a Copy…" = "コピーを保存…";
+"Quit Without Saving" = "保存せずに終了";

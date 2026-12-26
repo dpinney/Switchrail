@@ -49,6 +49,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !windowService.hasAccessibility || groupStore.isReadOnly { showSettings() }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !groupStore.prepareToQuit() else { return .terminateNow }
+        if session != nil { finishSwitcher(activating: nil) }
+        sender.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.text("Group changes are unsaved.", language: settings.language)
+        alert.informativeText = L10n.format("Could not save group data: %@",
+                                            groupStore.persistenceErrorDetail ?? "", language: settings.language)
+        alert.addButton(withTitle: L10n.text("Cancel", language: settings.language))
+        alert.addButton(withTitle: L10n.text("Quit Without Saving", language: settings.language)).hasDestructiveAction = true
+        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        showSettings()
+        return .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         stopDismissal()
         shortcuts.stop()

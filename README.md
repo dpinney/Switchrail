@@ -150,7 +150,7 @@ Groups and expected positions of restorable windows are saved in:
 
 The app first matches windows by app identifier and document URL, falling back to the title when there is no document URL. Windows with neither a title nor a document URL, and records in “Ungrouped” with ambiguous matches, can still be displayed and dragged during the current run but are not saved in the history. Historical positions of matchable windows in custom groups are retained. Changing a window title while the app runs does not regroup it. Stale records for closed windows that cannot be restored are removed automatically.
 
-**Recovery.** If group data is unreadable, window switching stays available and edits are blocked to protect the original file. Restore a valid copy or repair access, then choose **Retry** in Settings. A write error keeps your latest edits in memory. Retry before quitting. Changes to the title of a grouped or pinned window are saved after a short delay and flushed on quit.
+**Recovery.** If group data is unreadable, window switching stays available and edits are blocked to protect the original file. Restore a valid copy or repair access, then choose **Retry** in Settings. A write error keeps your latest edits in memory. Use **Save a Copy…** with a new filename to export the edits, or to preserve the original bytes of a damaged but readable file. Quit retries pending saves and warns before discarding unsaved changes. Changes to the title of a grouped or pinned window are saved after a short delay and flushed on quit.
 
 ## Development and contributions
 

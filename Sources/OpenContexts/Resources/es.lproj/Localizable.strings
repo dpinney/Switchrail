@@ -132,3 +132,5 @@
 "Group changes are unsaved." = "Los cambios en los grupos no se han guardado.";
 "View Fork Builds…" = "Ver versiones de esta bifurcación…";
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "Elige una tecla distinta de Mayúsculas, Retorno, Intro o las teclas de navegación de ventanas.";
+"Save a Copy…" = "Guardar una copia…";
+"Quit Without Saving" = "Salir sin guardar";

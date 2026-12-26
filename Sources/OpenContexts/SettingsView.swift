@@ -218,10 +218,25 @@ struct SettingsView: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                Button(L10n.text("Retry", language: language)) { _ = groupStore.retryPersistence() }
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button(L10n.text("Retry", language: language)) { _ = groupStore.retryPersistence() }
+                    Button(L10n.text("Save a Copy…", language: language)) { saveRecoveryCopy() }
+                }
             }
             .padding()
             Divider()
+        }
+    }
+
+    private func saveRecoveryCopy() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "OpenContexts-groups-\(Int(Date().timeIntervalSince1970)).json"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            try groupStore.saveRecoveryCopy(to: destination)
+        } catch {
+            NSAlert(error: error).runModal()
         }
     }
 

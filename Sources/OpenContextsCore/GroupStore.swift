@@ -695,6 +695,27 @@ public final class GroupStore: ObservableObject {
         }
     }
 
+    /// Retry a previous write failure on normal quit, including changes still waiting for the timer.
+    /// A read-only store cannot contain edits and should never overwrite the damaged file.
+    public func prepareToQuit() -> Bool {
+        if pendingSave != nil || persistenceErrorOperation == .write { save() }
+        return persistenceErrorOperation != .write
+    }
+
+    private func encodedLayout() throws -> Data {
+        let records = Dictionary(uniqueKeysWithValues: groups.map { group in
+            (group.id, windowsByGroup[group.id, default: []])
+        })
+        return try JSONEncoder().encode(State(groups: groups, windowsByGroup: records))
+    }
+
+    /// Preserve the original bytes on a failed read, or the latest in-memory edits on a failed write.
+    /// Saving a copy never clears the warning or redirects subsequent saves.
+    public func saveRecoveryCopy(to destination: URL) throws {
+        let data = try isReadOnly ? Data(contentsOf: fileURL) : encodedLayout()
+        try data.write(to: destination, options: .withoutOverwriting)
+    }
+
     private func save() {
         pendingSave?.cancel()
         pendingSave = nil
@@ -702,11 +723,7 @@ public final class GroupStore: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            let persistedWindows = Dictionary(uniqueKeysWithValues: groups.map { group in
-                (group.id, windowsByGroup[group.id, default: []])
-            })
-            let data = try JSONEncoder().encode(State(groups: groups, windowsByGroup: persistedWindows))
-            try data.write(to: fileURL, options: .atomic)
+            try encodedLayout().write(to: fileURL, options: .atomic)
             clearError()
         } catch {
             persistenceError = "无法保存分组数据：\(error.localizedDescription)"
