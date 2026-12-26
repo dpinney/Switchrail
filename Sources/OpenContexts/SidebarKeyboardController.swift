@@ -166,7 +166,7 @@ final class SidebarKeyboardController {
         case .pin:
             guard case let .window(id) = target else { NSSound.beep(); break }
             guard allowEdit() else { end(); break }
-            if !store.isPinned(id), !settings.sidebarUsesSavedOrder { settings.setSidebarUsesSavedOrder(true) }
+            if !store.isPinned(id: id), !settings.sidebarUsesSavedOrder { settings.setSidebarUsesSavedOrder(true) }
             store.togglePin(id: id)
             render()
         case .newWindow:
