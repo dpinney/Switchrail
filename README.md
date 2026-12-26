@@ -96,8 +96,11 @@ Switchrail currently does not support trackpad switching gestures. Full-screen b
 Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc signed app without Apple notarization. Gatekeeper may block it. The [source build](#build-from-source) is another option.
 
 1. Sign in to GitHub and open a successful [Mac app checks run](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml). Under Artifacts, download **Switchrail-universal-adhoc**. Extract both the artifact and the enclosed `Switchrail.zip`.
-2. Quit any running copy of Open Contexts or Switchrail before launching this one. Both copies share preferences and group data. Keep a backup of `~/Library/Application Support/OpenContexts/groups.json` if you plan to switch back.
-3. Launch `Switchrail.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
+2. Quit Open Contexts and older Switchrail copies. Move **Switchrail.app** to Applications, replacing the earlier build. Launch it from there. Disable the old login item if it starts another copy.
+3. Open **Switchrail → Settings → General → Open System Settings**. Follow the permission prompt for **Switchrail**. **Show in Finder** identifies the running copy. The old OpenContexts permission belongs to a different app identity. A new ad-hoc build may need approval again.
+4. Check **Granted** and **Running** in General. Choose **Restart Shortcuts** if needed. If you previously enabled login startup or window previews, check the login item and Screen Recording access separately.
+
+**Permission names.** Look in Privacy & Security for **Accessibility** through macOS 26, **Device Control and Data Access** on 27.0–27.2, or **System & App Protection Override** on 27.3 and later. Follow the name shown by macOS. If offered a choice of apps, start with the apps you want to switch. Limited access may also limit global shortcuts. Switchrail does not need Full Disk Access. See [Apple’s permission guide](https://support.apple.com/en-us/149699) for the scope of each option.
 
 **Updates.** Use **View Fork Builds…** in the menu bar to open this fork’s GitHub Actions builds. This copy leaves the upstream Sparkle updater disabled. Quit older copies before launching the new app.
 
@@ -123,7 +126,7 @@ Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sideb
 
 1. Open two windows. Hold **Command**, tap **Tab** and keep holding **Command** to see the list. Release it to switch.
 2. Choose **Show Window Switcher** from Switchrail’s menu bar icon. This opens a list that stays open until you select a window or cancel. If it works, check **Settings → Shortcuts → All windows** and quit any other app that takes over the shortcut.
-3. In **Settings → General**, check the shortcut status and click **Restart Shortcuts**. If needed, allow the installed copy of Switchrail in **System Settings → Privacy & Security → Accessibility**, then relaunch it. Only previews need Screen Recording permission.
+3. In **Settings → General**, check the permission and shortcut status. If Apple’s app switcher appears, check the running copy with **Show in Finder**, approve Switchrail using the steps above and click **Restart Shortcuts**. If needed, quit and reopen Switchrail. Only previews need Screen Recording permission.
 
 ## Usage
 
@@ -155,12 +158,12 @@ git clone https://github.com/dpinney/open-contexts.git
 cd open-contexts
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh
-dist/OpenContexts.app/Contents/MacOS/OpenContexts --self-check
-dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
-open dist/OpenContexts.app
+dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
+dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+open dist/Switchrail.app
 ```
 
-The build script retains the original output path for compatibility. The Mac checks package the same signed bundle as `Switchrail.app`. To regenerate the icon from the SVG sources, run `bash scripts/render-icons.sh` on a Mac with Inkscape on your PATH.
+The build script verifies that the signed identifier is `com.dpinney.Switchrail` and that the app name and executable are both `Switchrail`. To regenerate the icon from the SVG sources, run `bash scripts/render-icons.sh` on a Mac with Inkscape on your PATH.
 
 `--ui-self-check` requires a logged-in graphical session. It briefly creates and closes the sidebar and switcher without requesting Accessibility permission or installing global keyboard shortcuts.
 
@@ -168,10 +171,12 @@ By default, `./scripts/build-app.sh` uses the sole Apple Development certificate
 
 ## Data
 
-Groups and expected positions of restorable windows are saved in:
+Switchrail 0.9.1 uses its own bundle ID, `com.dpinney.Switchrail`. On first launch it imports existing view and shortcut preferences from `local.opencontexts.app`. If no Switchrail layout exists, it validates and copies `~/Library/Application Support/OpenContexts/groups.json`, including saved group order and pins. The old data stays intact.
+
+Switchrail saves its layout here.
 
 ```text
-~/Library/Application Support/OpenContexts/groups.json
+~/Library/Application Support/Switchrail/groups.json
 ```
 
 The app first matches windows by app identifier and document URL, falling back to the title when there is no document URL. Windows with neither a title nor a document URL, and records in “Ungrouped” with ambiguous matches, can still be displayed and dragged during the current run but are not saved in the history. Historical positions of matchable windows in custom groups are retained. Changing a window title while the app runs does not regroup it. Stale records for closed windows that cannot be restored are removed automatically.

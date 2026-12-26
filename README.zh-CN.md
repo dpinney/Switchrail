@@ -84,8 +84,11 @@ Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真
 需要 macOS 13 或更高版本。测试版使用临时签名，未经 Apple 公证，可能被系统拦截。也可按下文说明从源代码构建。
 
 1. 登录 GitHub，打开一次成功的 [Mac app checks](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) 运行记录。在 Artifacts 下下载 **Switchrail-universal-adhoc**，解压后再解压其中的 `Switchrail.zip`。
-2. 退出正在运行的 Open Contexts 或 Switchrail。两个版本共用偏好设置和分组数据。要切换回上游版本，建议先备份 `~/Library/Application Support/OpenContexts/groups.json`。
-3. 启动 `Switchrail.app`，通过菜单栏图标打开设置，按提示授予辅助功能权限。更换临时签名版本时可能需要重新授权。
+2. 退出 Open Contexts 和旧版 Switchrail。将 **Switchrail.app** 移到「应用程序」并替换旧版本，从该位置启动。如登录时仍会打开旧版，请禁用旧登录项。
+3. 在 Switchrail「设置 → 通用」中打开系统设置，按提示授权 **Switchrail**。「在访达中显示」可以定位当前运行的副本。旧版 OpenContexts 的权限不会转移到新的应用标识。使用临时签名的后续版本也可能需要重新授权。
+4. 在「通用」中确认已授权且快捷键正在运行。必要时点击「重新启动快捷键」。若曾启用登录启动或窗口预览，请另行检查登录项与录屏权限。
+
+请按照系统提示在「隐私与安全性」中操作。macOS 26 及更早版本使用「辅助功能」，27.0–27.2 使用 Device Control and Data Access，27.3 及以后版本使用 System & App Protection Override。若可选择应用，优先选择需要切换的应用。受限访问可能会影响全局快捷键。Switchrail 无需完全磁盘访问权限。详见 [Apple 权限说明](https://support.apple.com/en-us/149699)。
 
 从菜单栏选择「查看本分支构建…」即可打开本分支的 GitHub Actions 页面。本版本不启动上游 Sparkle 更新器。
 
@@ -111,7 +114,7 @@ Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真
 
 1. 打开两个窗口，按住 **Command** 并轻按 **Tab**。保持按住 **Command** 查看列表，松开即可切换。
 2. 从菜单栏选择「显示窗口切换器」。列表会保持打开，直到选择窗口或取消。如果能看到列表，请检查「设置 → 快捷键 → 所有窗口」，并退出其他占用该快捷键的应用。
-3. 在「设置 → 通用」中查看快捷键状态，点击「重新启动快捷键」。必要时，前往「系统设置 → 隐私与安全性 → 辅助功能」，授权当前安装的 Switchrail，再重新启动应用。只有窗口预览需要录屏权限。
+3. 在「设置 → 通用」中查看权限与快捷键状态。若仍出现系统应用切换器，点击「在访达中显示」确认当前运行的副本，按上述步骤授权 Switchrail 并点击「重新启动快捷键」。必要时退出并重新启动。只有窗口预览需要录屏权限。
 
 ## 使用
 
@@ -143,12 +146,12 @@ git clone https://github.com/dpinney/open-contexts.git
 cd open-contexts
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh
-dist/OpenContexts.app/Contents/MacOS/OpenContexts --self-check
-dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
-open dist/OpenContexts.app
+dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
+dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+open dist/Switchrail.app
 ```
 
-为保持兼容，构建脚本保留原有输出路径。Mac 检查流程将同一签名应用打包为 `Switchrail.app`。若要从 SVG 重新生成图标，请在可通过命令行运行 Inkscape 的 Mac 上执行 `bash scripts/render-icons.sh`。
+构建脚本会验证签名标识符为 `com.dpinney.Switchrail`，并确认应用名称与可执行文件名称均为 `Switchrail`。若要从 SVG 重新生成图标，请在可通过命令行运行 Inkscape 的 Mac 上执行 `bash scripts/render-icons.sh`。
 
 `--ui-self-check` 需要已登录的图形会话。它会短暂创建并关闭侧栏和切换器，不会请求辅助功能权限或安装全局快捷键。
 
@@ -156,10 +159,12 @@ open dist/OpenContexts.app
 
 ## 数据
 
+Switchrail 0.9.1 使用独立的应用标识 `com.dpinney.Switchrail`。首次启动时会从 `local.opencontexts.app` 导入视图和快捷键偏好。如果没有现有布局，还会验证并复制 `~/Library/Application Support/OpenContexts/groups.json`，保留分组顺序和固定位置。原始数据保持不变。
+
 分组与可恢复窗口的期望位置保存在：
 
 ```text
-~/Library/Application Support/OpenContexts/groups.json
+~/Library/Application Support/Switchrail/groups.json
 ```
 
 应用优先使用应用标识和文档 URL 匹配窗口，没有文档 URL 时使用标题。无标题且无文档地址的窗口，以及“未分组”中存在匹配歧义的记录，仍可在本次运行中显示和拖动，但不会写入历史记录。自定义分组中可匹配的历史位置会保留。运行中修改窗口标题不会重新分组，已关闭且无法恢复的旧记录会自动清理。
