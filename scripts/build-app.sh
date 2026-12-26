@@ -182,7 +182,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$build_number</string>
-    <key>SUFeedURL</key><string>https://github.com/dpinney/open-contexts/releases/latest/download/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://github.com/dpinney/Switchrail/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>$sparkle_public_key</string>
     <key>SUEnableAutomaticChecks</key><false/>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

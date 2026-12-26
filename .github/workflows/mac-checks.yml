@@ -8,6 +8,8 @@ on:
       - 'Tests/**'
       - 'Package.*'
       - 'scripts/build-app.sh'
+      - 'scripts/*locally.sh'
+      - 'scripts/package-installer.sh'
       - 'VERSION'
       - 'assets/AppIcon.*'
       - 'assets/Switchrail*.svg'
@@ -31,6 +33,10 @@ jobs:
           swift test
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
           dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - name: Verify the signing identity survives a second install
+        run: |
+          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
+          bash scripts/test-sign-locally.sh dist/Switchrail.zip
   check:
     runs-on: macos-26-intel
     timeout-minutes: 25
@@ -57,9 +63,13 @@ jobs:
         run: dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
       - name: Preserve the app bundle and framework links
         run: ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
+      - name: Test local signing and package the installer
+        run: |
+          bash scripts/test-sign-locally.sh dist/Switchrail.zip
+          bash scripts/package-installer.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Switchrail-universal-adhoc
-          path: dist/Switchrail.zip
+          name: Switchrail-universal-installer
+          path: dist/Switchrail-Installer.zip
           retention-days: 14
           if-no-files-found: error
