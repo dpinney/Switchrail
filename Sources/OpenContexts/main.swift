@@ -28,6 +28,7 @@ MainActor.assumeIsolated {
     }
 
     let application = NSApplication.shared
+    AppSettings.migrateLegacyPreferences()
     let delegate = AppController()
     application.delegate = delegate
     withExtendedLifetime(delegate) { application.run() }

@@ -30,9 +30,6 @@
 "Could not save group data: %@" = "无法保存分组数据：%@";
 "Settings…" = "设置…";
 "Check for Updates…" = "检查更新…";
-"Accessibility Settings…" = "辅助功能设置…";
-"To list other apps’ windows, enable OpenContexts under Privacy & Security → System & App Protection Override." = "请在「隐私与安全性 → 系统与 App 保护覆盖」中启用 Switchrail，以显示其他应用的窗口。";
-"Enable OpenContexts in Privacy & Security → Accessibility to list other apps’ windows." = "请在「隐私与安全性 → 辅助功能」中启用 Switchrail，以显示其他应用的窗口。";
 "No other windows detected. If other apps have open windows, turn access off and on again for OpenContexts." = "未检测到其他窗口。如果其他应用已有打开的窗口，请关闭再重新开启 Switchrail 的辅助功能权限。";
 "Couldn’t open System Settings." = "无法打开系统设置。";
 "Quit OpenContexts" = "退出 Switchrail";
@@ -141,8 +138,6 @@
 "Restart Shortcuts" = "重新启动快捷键";
 "Hold the shortcut modifier to keep the switcher open." = "按住快捷键中的修饰键，切换器将保持打开。";
 "Press ? in the sidebar for keyboard commands. Esc returns to your previous app." = "在应用栏中按 ? 查看快捷键。按 Esc 返回上一个应用。";
-"No windows available. Check Accessibility in Settings." = "没有可用窗口。请在设置中检查辅助功能权限。";
-"Switchrail needs Accessibility access to enable global shortcuts." = "Switchrail 需要辅助功能权限才能启用全局快捷键。";
 "Select a row" = "选择项目";
 "Jump between groups" = "在分组间跳转";
 "Reorder a window or group" = "调整窗口或分组的顺序";
@@ -151,3 +146,9 @@
 "Pin or unpin" = "固定或取消固定";
 "New Window" = "新建窗口";
 "Group selected window" = "为所选窗口新建分组";
+"System & App Protection Override" = "系统与 App 保护覆盖";
+"Device Control and Data Access" = "设备控制与数据访问";
+"Show in Finder" = "在访达中显示";
+"In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "在「隐私与安全性 → %@」中选择 Switchrail。点击「在访达中显示」找到当前运行的副本。";
+"Allow Switchrail to control windows before using global shortcuts." = "请允许 Switchrail 控制窗口以使用全局快捷键。";
+"No windows found. Check the permission above." = "未找到窗口。请检查上面的权限。";

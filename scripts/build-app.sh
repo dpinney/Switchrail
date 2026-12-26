@@ -113,9 +113,9 @@ else
     fi
 fi
 
-work_dir="$(mktemp -d "${TMPDIR:-/tmp}/opencontexts-build.XXXXXX")"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/switchrail-build.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
-app="$work_dir/OpenContexts.app"
+app="$work_dir/Switchrail.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 build_binary() {
@@ -145,18 +145,18 @@ if [[ "$app_arch" == universal ]]; then
     x86_64_snapshot="$work_dir/OpenContexts-x86_64"
     cp "$x86_64_binary" "$x86_64_snapshot"
     strip_nonportable_rpaths "$x86_64_snapshot"
-    lipo -create "$arm64_snapshot" "$x86_64_snapshot" -output "$app/Contents/MacOS/OpenContexts"
+    lipo -create "$arm64_snapshot" "$x86_64_snapshot" -output "$app/Contents/MacOS/Switchrail"
 elif [[ "$app_arch" == native ]]; then
     swift build -c "$configuration"
     binary_dir="$(swift build -c "$configuration" --show-bin-path)"
     resource_source_dir="$binary_dir"
-    cp "$binary_dir/OpenContexts" "$app/Contents/MacOS/OpenContexts"
-    strip_nonportable_rpaths "$app/Contents/MacOS/OpenContexts"
+    cp "$binary_dir/OpenContexts" "$app/Contents/MacOS/Switchrail"
+    strip_nonportable_rpaths "$app/Contents/MacOS/Switchrail"
 else
     built_binary="$(build_binary "$app_arch")"
     resource_source_dir="$(dirname "$built_binary")"
-    cp "$built_binary" "$app/Contents/MacOS/OpenContexts"
-    strip_nonportable_rpaths "$app/Contents/MacOS/OpenContexts"
+    cp "$built_binary" "$app/Contents/MacOS/Switchrail"
+    strip_nonportable_rpaths "$app/Contents/MacOS/Switchrail"
 fi
 ditto "$resource_source_dir/OpenContexts_OpenContexts.bundle" \
     "$app/Contents/Resources/OpenContexts_OpenContexts.bundle"
@@ -174,15 +174,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleExecutable</key><string>OpenContexts</string>
-    <key>CFBundleIdentifier</key><string>local.opencontexts.app</string>
+    <key>CFBundleExecutable</key><string>Switchrail</string>
+    <key>CFBundleIdentifier</key><string>com.dpinney.Switchrail</string>
     <key>CFBundleName</key><string>Switchrail</string>
     <key>CFBundleDisplayName</key><string>Switchrail</string>
     <key>CFBundleIconFile</key><string>Switchrail</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$build_number</string>
-    <key>SUFeedURL</key><string>https://github.com/zshnb/open-contexts/releases/latest/download/appcast.xml</string>
+    <key>SUFeedURL</key><string>https://github.com/dpinney/open-contexts/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>$sparkle_public_key</string>
     <key>SUEnableAutomaticChecks</key><false/>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -208,7 +208,14 @@ else
     codesign --force --sign "$signing_identity" "$app"
 fi
 codesign --verify --strict "$app"
-"$app/Contents/MacOS/OpenContexts" --self-check
+# Privacy permissions must belong to the packaged Switchrail, including ad-hoc builds.
+[[ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" == com.dpinney.Switchrail ]]
+for field in CFBundleName CFBundleDisplayName CFBundleExecutable; do
+    [[ "$(plutil -extract "$field" raw -o - "$app/Contents/Info.plist")" == Switchrail ]]
+done
+[[ -x "$app/Contents/MacOS/Switchrail" && ! -e "$app/Contents/MacOS/OpenContexts" ]]
+codesign -d --verbose=2 "$app" 2>&1 | grep -Fx 'Identifier=com.dpinney.Switchrail'
+"$app/Contents/MacOS/Switchrail" --self-check
 if [[ "$signing_mode" == self-signed ]]; then
     designated_requirement="$(codesign -dr - "$app" 2>&1)"
     if [[ "$designated_requirement" != *'designated =>'* || "$designated_requirement" == *cdhash* ]]; then
@@ -218,6 +225,6 @@ if [[ "$signing_mode" == self-signed ]]; then
 fi
 
 mkdir -p dist
-rm -rf dist/OpenContexts.app
-mv "$app" dist/OpenContexts.app
-echo "$PWD/dist/OpenContexts.app"
+rm -rf dist/Switchrail.app
+mv "$app" dist/Switchrail.app
+echo "$PWD/dist/Switchrail.app"

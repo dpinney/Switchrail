@@ -62,6 +62,8 @@ public final class GroupStore: ObservableObject {
     }
 
     private let fileURL: URL
+    private let legacyURL: URL?
+    private var readSource: URL?
     private var windowsByGroup: [String: [SavedWindow]]
     private var activeWindows: [String: WindowInfo] = [:]
     private var activeWindowOrder: [String] = []
@@ -70,8 +72,15 @@ public final class GroupStore: ObservableObject {
     private var provisionalIDs = Set<String>()
     private var pendingSave: DispatchWorkItem?
 
-    public init(fileURL: URL? = nil) {
-        self.fileURL = fileURL ?? Self.defaultFileURL
+    public convenience init(fileURL: URL? = nil) {
+        self.init(fileURL: fileURL, applicationSupport: FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask)[0])
+    }
+
+    init(fileURL: URL? = nil, applicationSupport: URL) {
+        self.fileURL = fileURL ?? applicationSupport.appendingPathComponent("Switchrail/groups.json")
+        // Explicit URLs belong to isolated stores and must never import a user's layout.
+        self.legacyURL = fileURL == nil ? applicationSupport.appendingPathComponent("OpenContexts/groups.json") : nil
         self.groups = [WindowGroup(id: Self.ungroupedID, name: "未分组")]
         self.windowsByGroup = [Self.ungroupedID: []]
         load()
@@ -409,12 +418,6 @@ public final class GroupStore: ObservableObject {
         changed()
     }
 
-    private static var defaultFileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("OpenContexts", isDirectory: true)
-            .appendingPathComponent("groups.json")
-    }
-
     /// Title (or app, when untitled) key used to group same-looking windows.
     private static func titleKey(appID: String, title: String) -> String {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -666,9 +669,28 @@ public final class GroupStore: ObservableObject {
         persistenceErrorDetail = nil
     }
 
+    private func readIfPresent(_ url: URL) throws -> Data? {
+        readSource = url
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
     private func load() {
         do {
-            let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: fileURL))
+            // Never fall back to the old layout if the new file is damaged or inaccessible.
+            let data: Data
+            if let current = try readIfPresent(fileURL) {
+                data = current
+            } else if let legacyURL, let original = try readIfPresent(legacyURL) {
+                data = original
+            } else {
+                clearError()
+                return
+            }
+            let state = try JSONDecoder().decode(State.self, from: data)
             let ids = state.groups.map(\.id)
             let savedCount = state.windowsByGroup.values.reduce(0) { $0 + $1.count }
             guard ids.first == Self.ungroupedID, state.groups.first?.name == "未分组",
@@ -680,12 +702,15 @@ public final class GroupStore: ObservableObject {
                   Set(state.windowsByGroup.values.flatMap { $0.map(\.id) }).count == savedCount else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            if readSource != fileURL {
+                // Validate before importing. A concurrent first launch must not lose its edits.
+                try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try data.write(to: fileURL, options: .withoutOverwriting)
+            }
             groups = state.groups
             windowsByGroup = state.windowsByGroup
             for id in ids where windowsByGroup[id] == nil { windowsByGroup[id] = [] }
-            clearError()
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            // An absent file is a fresh install. Permission failures must stay read-only.
             clearError()
         } catch {
             persistenceError = "无法读取分组数据：\(error.localizedDescription)"
@@ -712,7 +737,7 @@ public final class GroupStore: ObservableObject {
     /// Preserve the original bytes on a failed read, or the latest in-memory edits on a failed write.
     /// Saving a copy never clears the warning or redirects subsequent saves.
     public func saveRecoveryCopy(to destination: URL) throws {
-        let data = try isReadOnly ? Data(contentsOf: fileURL) : encodedLayout()
+        let data = try isReadOnly ? Data(contentsOf: readSource ?? fileURL) : encodedLayout()
         try data.write(to: destination, options: .withoutOverwriting)
     }
 

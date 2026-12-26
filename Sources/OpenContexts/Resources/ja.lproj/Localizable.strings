@@ -30,9 +30,6 @@
 "Could not save group data: %@" = "グループデータを保存できません：%@";
 "Settings…" = "設定…";
 "Check for Updates…" = "アップデートを確認…";
-"Accessibility Settings…" = "アクセシビリティ設定…";
-"To list other apps’ windows, enable OpenContexts under Privacy & Security → System & App Protection Override." = "ほかのアプリのウインドウを表示するには、「プライバシーとセキュリティ」→「システムとアプリの保護の上書き」で Switchrail をオンにしてください。";
-"Enable OpenContexts in Privacy & Security → Accessibility to list other apps’ windows." = "ほかのアプリのウインドウを表示するには、「プライバシーとセキュリティ」→「アクセシビリティ」で Switchrail をオンにしてください。";
 "No other windows detected. If other apps have open windows, turn access off and on again for OpenContexts." = "ほかのウインドウが見つかりません。開いている場合は、Switchrail のアクセスを一度オフにしてからオンにしてください。";
 "Couldn’t open System Settings." = "システム設定を開けませんでした。";
 "Quit OpenContexts" = "Switchrail を終了";
@@ -141,8 +138,6 @@
 "Restart Shortcuts" = "ショートカットを再起動";
 "Hold the shortcut modifier to keep the switcher open." = "ショートカットの修飾キーを押している間は、ウインドウ切替が開いたままになります。";
 "Press ? in the sidebar for keyboard commands. Esc returns to your previous app." = "サイドバーで「?」を押すとショートカットが表示されます。Esc で前のアプリに戻ります。";
-"No windows available. Check Accessibility in Settings." = "利用できるウインドウがありません。設定でアクセシビリティの許可を確認してください。";
-"Switchrail needs Accessibility access to enable global shortcuts." = "グローバルショートカットを有効にするには、Switchrail にアクセシビリティのアクセスを許可してください。";
 "Select a row" = "項目を選択";
 "Jump between groups" = "グループ間を移動";
 "Reorder a window or group" = "ウインドウまたはグループの順番を変更";
@@ -151,3 +146,9 @@
 "Pin or unpin" = "固定または固定解除";
 "New Window" = "新規ウインドウ";
 "Group selected window" = "選択したウインドウでグループを作成";
+"System & App Protection Override" = "システムとアプリの保護のオーバーライド";
+"Device Control and Data Access" = "デバイスの制御とデータへのアクセス";
+"Show in Finder" = "Finderに表示";
+"In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "「プライバシーとセキュリティ」→「%@」でSwitchrailを選択します。「Finderに表示」でこのアプリを確認できます。";
+"Allow Switchrail to control windows before using global shortcuts." = "グローバルショートカットを使うには、Switchrailにウインドウの制御を許可してください。";
+"No windows found. Check the permission above." = "ウインドウが見つかりません。上記の権限を確認してください。";

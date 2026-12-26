@@ -8,6 +8,7 @@ on:
       - 'Tests/**'
       - 'Package.*'
       - 'scripts/build-app.sh'
+      - 'VERSION'
       - 'assets/AppIcon.*'
       - 'assets/Switchrail*.svg'
       - 'scripts/render-icons.sh'
@@ -29,7 +30,7 @@ jobs:
         run: |
           swift test
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
+          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
   check:
     runs-on: macos-26-intel
     timeout-minutes: 25
@@ -43,7 +44,6 @@ jobs:
         run: APP_ARCH=universal SIGNING_MODE=adhoc bash scripts/build-app.sh
       - name: Verify the signed Switchrail bundle and icon sizes
         run: |
-          mv dist/OpenContexts.app dist/Switchrail.app
           codesign --verify --strict dist/Switchrail.app
           icon=dist/Switchrail.app/Contents/Resources/Switchrail.icns
           cmp "$icon" assets/AppIcon.icns
@@ -54,7 +54,7 @@ jobs:
             done
           done
       - name: Check panels in AppKit
-        run: dist/Switchrail.app/Contents/MacOS/OpenContexts --ui-self-check
+        run: dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
       - name: Preserve the app bundle and framework links
         run: ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

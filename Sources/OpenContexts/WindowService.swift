@@ -75,7 +75,7 @@ final class WindowService: ObservableObject {
         case invalidElement
     }
 
-    private let logger = Logger(subsystem: "OpenContexts", category: "windows")
+    private let logger = Logger(subsystem: "com.dpinney.Switchrail", category: "windows")
     private var tracked: [TrackedWindow] = []
     private var localWindows: [String: WeakWindow] = [:]
     private var externalFocusedID: String?
@@ -89,10 +89,10 @@ final class WindowService: ObservableObject {
     private var spaceSnapshot: WindowSpaces.Snapshot?
     private var lastBadgeScanAt = -Double.infinity
     private var badgeState = DockBadgeState()
-    private let scanQueue = DispatchQueue(label: "OpenContexts.WindowScan", qos: .userInitiated)
+    private let scanQueue = DispatchQueue(label: "Switchrail.WindowScan", qos: .userInitiated)
     // A slow app in the inventory or a menu probe must not queue ahead of an explicit switch.
-    private let activationQueue = DispatchQueue(label: "OpenContexts.WindowActivation", qos: .userInteractive)
-    private let closeQueue = DispatchQueue(label: "OpenContexts.WindowClose", qos: .userInitiated)
+    private let activationQueue = DispatchQueue(label: "Switchrail.WindowActivation", qos: .userInteractive)
+    private let closeQueue = DispatchQueue(label: "Switchrail.WindowClose", qos: .userInitiated)
     private var closeProbes: [String: [(Bool) -> Void]] = [:]
 
     private static let historyKey = "hiddenWindowHistory"
@@ -765,10 +765,10 @@ final class WindowService: ObservableObject {
         localWindows = localWindows.filter { $0.value.value != nil }
         let localInfos = localWindows.compactMap { id, reference -> WindowInfo? in
             guard let window = reference.value else { return nil }
-            let appID = Bundle.main.bundleIdentifier ?? "OpenContexts"
+            let appID = Bundle.main.bundleIdentifier ?? "Switchrail"
             let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
-                ?? "OpenContexts"
+                ?? "Switchrail"
             return WindowInfo(id: id, appID: appID, appName: appName, title: window.title,
                               processID: ProcessInfo.processInfo.processIdentifier,
                               space: spaceSnapshot?.space(for: CGWindowID(exactly: window.windowNumber)))

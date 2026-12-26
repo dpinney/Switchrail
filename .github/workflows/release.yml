@@ -18,7 +18,7 @@ jobs:
     env:
       SIGNING_MODE: ${{ vars.RELEASE_SIGNING_MODE || 'developer-id' }}
       RELEASE_TAG: ${{ github.ref_name }}
-      APP_PATH: dist/OpenContexts.app
+      APP_PATH: dist/Switchrail.app
     defaults:
       run:
         shell: bash
@@ -124,9 +124,9 @@ jobs:
           SIGNING_MODE="$SIGNING_MODE" \
           CODE_SIGN_IDENTITY="$CODE_SIGN_IDENTITY" \
             ./scripts/build-app.sh release
-          "$APP_PATH/Contents/MacOS/OpenContexts" --self-check
+          "$APP_PATH/Contents/MacOS/Switchrail" --self-check
           ./scripts/build-dmg.sh
-          echo "DMG_PATH=dist/OpenContexts-${APP_VERSION}-universal.dmg" >> "$GITHUB_ENV"
+          echo "DMG_PATH=dist/Switchrail-${APP_VERSION}-universal.dmg" >> "$GITHUB_ENV"
 
       - name: Sign, notarize, and verify distribution
         env:
@@ -230,7 +230,7 @@ jobs:
             gh release create "$RELEASE_TAG" \
               --verify-tag \
               --draft \
-              --title "OpenContexts $APP_VERSION" \
+              --title "Switchrail $APP_VERSION" \
               --notes-file dist/release-notes.md
           fi
 
@@ -238,7 +238,7 @@ jobs:
           gh release upload "$RELEASE_TAG" \
             "$DMG_PATH" dist/SHA256SUMS.txt dist/appcast.xml "$SPARKLE_RELEASE_NOTES_PATH" --clobber
           gh release edit "$RELEASE_TAG" \
-            --title "OpenContexts $APP_VERSION" \
+            --title "Switchrail $APP_VERSION" \
             --notes-file dist/release-notes.md \
             --prerelease=false \
             --draft=false

@@ -30,9 +30,6 @@
 "Could not save group data: %@" = "No se pudieron guardar los datos de grupos: %@";
 "Settings…" = "Ajustes…";
 "Check for Updates…" = "Buscar actualizaciones…";
-"Accessibility Settings…" = "Ajustes de accesibilidad…";
-"To list other apps’ windows, enable OpenContexts under Privacy & Security → System & App Protection Override." = "Para ver las ventanas de otras apps, activa Switchrail en Privacidad y seguridad → Anulación de las protecciones del sistema y las apps.";
-"Enable OpenContexts in Privacy & Security → Accessibility to list other apps’ windows." = "Activa Switchrail en Privacidad y seguridad → Accesibilidad para mostrar las ventanas de otras apps.";
 "No other windows detected. If other apps have open windows, turn access off and on again for OpenContexts." = "No se detectaron otras ventanas. Si hay ventanas abiertas en otras apps, desactiva y vuelve a activar el acceso de Switchrail.";
 "Couldn’t open System Settings." = "No se pudo abrir Ajustes del Sistema.";
 "Quit OpenContexts" = "Salir de Switchrail";
@@ -141,8 +138,6 @@
 "Restart Shortcuts" = "Reiniciar atajos";
 "Hold the shortcut modifier to keep the switcher open." = "Mantén pulsada la tecla modificadora del atajo para que el selector siga abierto.";
 "Press ? in the sidebar for keyboard commands. Esc returns to your previous app." = "Pulsa ? en la barra lateral para ver los atajos. Esc te devuelve a la app anterior.";
-"No windows available. Check Accessibility in Settings." = "No hay ventanas disponibles. Comprueba los permisos de accesibilidad en Ajustes.";
-"Switchrail needs Accessibility access to enable global shortcuts." = "Switchrail necesita permiso de accesibilidad para activar los atajos globales.";
 "Select a row" = "Seleccionar una fila";
 "Jump between groups" = "Saltar de un grupo a otro";
 "Reorder a window or group" = "Reordenar una ventana o un grupo";
@@ -151,3 +146,9 @@
 "Pin or unpin" = "Fijar o desfijar";
 "New Window" = "Nueva ventana";
 "Group selected window" = "Crear grupo con la ventana seleccionada";
+"System & App Protection Override" = "Anulación de protección de apps y del sistema";
+"Device Control and Data Access" = "Control del dispositivo y acceso a datos";
+"Show in Finder" = "Mostrar en Finder";
+"In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "En Privacidad y seguridad → %@, selecciona Switchrail. Mostrar en Finder localiza esta copia.";
+"Allow Switchrail to control windows before using global shortcuts." = "Permite que Switchrail controle ventanas para usar los atajos globales.";
+"No windows found. Check the permission above." = "No se encontraron ventanas. Revisa el permiso anterior.";

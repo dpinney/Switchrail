@@ -174,12 +174,15 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 200)
             }
-            settingsRow("Accessibility") {
+            settingsRow(AccessibilitySettings.paneTitle) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(L10n.text(windowService.hasAccessibility ? "Granted" : "Not granted", language: language))
-                        Button(L10n.text("Accessibility Settings…", language: language)) {
+                        Button(L10n.text("Open System Settings", language: language)) {
                             AccessibilitySettings.open(language: language)
+                        }
+                        Button(L10n.text("Show in Finder", language: language)) {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                     }
                     if !windowService.hasAccessibility {
@@ -199,6 +202,8 @@ struct SettingsView: View {
                             .foregroundStyle(shortcuts.isRunning ? Color.green : Color.orange)
                         Text(L10n.text(shortcuts.isRunning ? "Running" : "Not running", language: language))
                         Text(settings.allWindowsShortcut.display).fontWeight(.semibold)
+                    }
+                    HStack(spacing: 12) {
                         Button(L10n.text("Restart Shortcuts", language: language)) {
                             _ = shortcuts.restart()
                         }
@@ -211,12 +216,12 @@ struct SettingsView: View {
                         }))
                     }
                     if !windowService.hasAccessibility {
-                        Text(L10n.text("Switchrail needs Accessibility access to enable global shortcuts.",
+                        Text(L10n.text("Allow Switchrail to control windows before using global shortcuts.",
                                        language: language))
                     } else if !windowService.windows.contains(where: {
                         settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace
                     }) {
-                        Text(L10n.text("No windows available. Check Accessibility in Settings.", language: language))
+                        Text(L10n.text("No windows found. Check the permission above.", language: language))
                     } else {
                         Text(L10n.text("Hold the shortcut modifier to keep the switcher open.", language: language))
                             .foregroundStyle(.secondary)

@@ -30,9 +30,6 @@
 "Could not save group data: %@" = "Could not save group data: %@";
 "Settings…" = "Settings…";
 "Check for Updates…" = "Check for Updates…";
-"Accessibility Settings…" = "Accessibility Settings…";
-"To list other apps’ windows, enable OpenContexts under Privacy & Security → System & App Protection Override." = "To list other apps’ windows, enable Switchrail under Privacy & Security → System & App Protection Override.";
-"Enable OpenContexts in Privacy & Security → Accessibility to list other apps’ windows." = "Enable Switchrail in Privacy & Security → Accessibility to list other apps’ windows.";
 "No other windows detected. If other apps have open windows, turn access off and on again for OpenContexts." = "No other windows detected. If other apps have open windows, turn access off and on again for Switchrail.";
 "Couldn’t open System Settings." = "Couldn’t open System Settings.";
 "Quit OpenContexts" = "Quit Switchrail";
@@ -141,8 +138,6 @@
 "Restart Shortcuts" = "Restart Shortcuts";
 "Hold the shortcut modifier to keep the switcher open." = "Hold the shortcut modifier to keep the switcher open.";
 "Press ? in the sidebar for keyboard commands. Esc returns to your previous app." = "Press ? in the sidebar for keyboard commands. Esc returns to your previous app.";
-"No windows available. Check Accessibility in Settings." = "No windows available. Check Accessibility in Settings.";
-"Switchrail needs Accessibility access to enable global shortcuts." = "Switchrail needs Accessibility access to enable global shortcuts.";
 "Select a row" = "Select a row";
 "Jump between groups" = "Jump between groups";
 "Reorder a window or group" = "Reorder a window or group";
@@ -151,3 +146,9 @@
 "Pin or unpin" = "Pin or unpin";
 "New Window" = "New Window";
 "Group selected window" = "Group selected window";
+"System & App Protection Override" = "System & App Protection Override";
+"Device Control and Data Access" = "Device Control and Data Access";
+"Show in Finder" = "Show in Finder";
+"In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy.";
+"Allow Switchrail to control windows before using global shortcuts." = "Allow Switchrail to control windows before using global shortcuts.";
+"No windows found. Check the permission above." = "No windows found. Check the permission above.";

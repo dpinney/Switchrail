@@ -3,11 +3,15 @@ import ApplicationServices
 
 @MainActor
 enum AccessibilitySettings {
+    static var paneTitle: String {
+        if #available(macOS 27.3, *) { return "System & App Protection Override" }
+        if #available(macOS 27, *) { return "Device Control and Data Access" }
+        return "Accessibility"
+    }
+
     static func instructions(language: AppLanguage) -> String {
-        if #available(macOS 27, *) {
-            return L10n.text("To list other apps’ windows, enable OpenContexts under Privacy & Security → System & App Protection Override.", language: language)
-        }
-        return L10n.text("Enable OpenContexts in Privacy & Security → Accessibility to list other apps’ windows.", language: language)
+        L10n.format("In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy.",
+                    L10n.text(paneTitle, language: language), language: language)
     }
 
     static func open(language: AppLanguage) {

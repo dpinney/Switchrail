@@ -122,6 +122,33 @@ final class AppSettings: ObservableObject {
 
     private let defaults: UserDefaults
 
+    static func migrateLegacyPreferences() {
+        guard let destination = Bundle.main.bundleIdentifier, destination == "com.dpinney.Switchrail" else { return }
+        migrateLegacyPreferences(defaults: .standard, source: "local.opencontexts.app", destination: destination)
+    }
+
+    private static func migrateLegacyPreferences(defaults: UserDefaults, source: String, destination: String) {
+        let marker = "didMigrateOpenContextsPreferences"
+        let current = defaults.persistentDomain(forName: destination) ?? [:]
+        guard current[marker] == nil else { return }
+        // Only copy saved settings. Leave framework defaults and transient window history behind.
+        let keys = [
+            "sidebarMode", "sidebarPosition", "sidebarItemDisplayMode", "sidebarVerticalAlignment",
+            "sidebarWidth", "sidebarPreviewMode", "switcherPreviewMode", "sidebarUsesSavedOrder",
+            "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins", "showWindowlessApps",
+            "showUngrouped", "showCreateGroup", "language", "sidebarShortcutEnabled", "searchShortcutEnabled",
+            "sidebarGroupsEnabled", "switcherGroupsEnabled", "startsInGroupMode", "hideMenuBarIcon",
+            "showWindowsFromAllDesktops", "switcherDisplayMode"
+        ] + ShortcutTarget.allCases.map { $0.rawValue + "Shortcut" }
+        if let legacy = defaults.persistentDomain(forName: source) {
+            for key in keys where current[key] == nil {
+                if let value = legacy[key] { defaults.set(value, forKey: key) }
+            }
+        }
+        // A reset deliberately removes keys. Never restore them on the next launch.
+        defaults.set(true, forKey: marker)
+    }
+
     var searchShortcutHasConflict: Bool {
         [allWindowsShortcut, currentAppShortcut, sidebarShortcut].compactMap { $0 }
             .contains { searchShortcut.conflicts(with: $0) }
@@ -365,7 +392,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func selfCheck() -> Bool {
-        guard searchShortcutSelfCheck() else { return false }
+        guard migrationSelfCheck(), searchShortcutSelfCheck() else { return false }
         let suite = "OpenContexts.self-check.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { return false }
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -529,6 +556,46 @@ final class AppSettings: ObservableObject {
             && settings.sidebarPosition == .left
             && settings.sidebarItemDisplayMode == .icon
             && defaults.string(forKey: "sidebarPosition") == SidebarPosition.left.rawValue
+    }
+
+    private static func migrationSelfCheck() -> Bool {
+        let destination = "Switchrail.migration-check.\(UUID().uuidString)"
+        let source = destination + ".legacy"
+        let shortcut = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        guard let defaults = UserDefaults(suiteName: destination),
+              let data = try? JSONEncoder().encode(shortcut) else { return false }
+        defer {
+            defaults.removePersistentDomain(forName: source)
+            defaults.removePersistentDomain(forName: destination)
+        }
+        func migrate() {
+            migrateLegacyPreferences(defaults: defaults, source: source, destination: destination)
+        }
+        defaults.setPersistentDomain([
+            "sidebarWidth": 220.0, "sidebarShortcutEnabled": false, "allWindowsShortcut": data,
+            "showUngrouped": true, "unrelated": "legacy"
+        ], forName: source)
+        defaults.set(false, forKey: "showUngrouped")
+        defaults.set("keep", forKey: "existing")
+        migrate()
+        let settings = AppSettings(defaults: defaults)
+        guard settings.sidebarWidth == 220, settings.sidebarShortcut == nil,
+              settings.allWindowsShortcut == shortcut, !settings.showUngrouped,
+              defaults.persistentDomain(forName: destination)?["unrelated"] == nil,
+              defaults.string(forKey: "existing") == "keep",
+              defaults.persistentDomain(forName: source)?["allWindowsShortcut"] as? Data == data else { return false }
+        settings.resetShortcuts()
+        migrate()
+        let reset = AppSettings(defaults: defaults)
+        guard reset.allWindowsShortcut == .allWindows, reset.sidebarShortcut == .sidebar else { return false }
+
+        // A fresh install must not import preferences created later by a separate OpenContexts install.
+        defaults.removePersistentDomain(forName: destination)
+        defaults.removePersistentDomain(forName: source)
+        migrate()
+        defaults.setPersistentDomain(["sidebarWidth": 230.0], forName: source)
+        migrate()
+        return defaults.persistentDomain(forName: destination)?["sidebarWidth"] == nil
     }
 
     private static func searchShortcutSelfCheck() -> Bool {

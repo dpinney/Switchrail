@@ -12,8 +12,8 @@ if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; th
     exit 2
 fi
 
-app="$PWD/dist/OpenContexts.app"
-binary="$app/Contents/MacOS/OpenContexts"
+app="$PWD/dist/Switchrail.app"
+binary="$app/Contents/MacOS/Switchrail"
 if [[ ! -d "$app" || ! -f "$binary" ]]; then
     echo "Built app is missing: $app" >&2
     exit 1
@@ -36,22 +36,22 @@ case " $archs " in
         ;;
 esac
 
-work_dir="$(mktemp -d "${TMPDIR:-/tmp}/opencontexts-dmg.XXXXXX")"
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/switchrail-dmg.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 staging_dir="$work_dir/staging"
-temporary_dmg="$work_dir/OpenContexts.dmg"
+temporary_dmg="$work_dir/Switchrail.dmg"
 mkdir -p "$staging_dir"
-ditto "$app" "$staging_dir/OpenContexts.app"
+ditto "$app" "$staging_dir/Switchrail.app"
 ln -s /Applications "$staging_dir/Applications"
 
 hdiutil create \
-    -volname "Open Contexts $version" \
+    -volname "Switchrail $version" \
     -srcfolder "$staging_dir" \
     -format UDZO \
     -imagekey zlib-level=9 \
     "$temporary_dmg"
 hdiutil verify "$temporary_dmg"
 
-output="$PWD/dist/OpenContexts-${version}-${artifact_arch}.dmg"
+output="$PWD/dist/Switchrail-${version}-${artifact_arch}.dmg"
 mv -f "$temporary_dmg" "$output"
 echo "$output"
