@@ -70,8 +70,10 @@ public struct SwitcherSession {
     }
 
     public mutating func search(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != query else { return }
         if query.isEmpty { selectionBeforeSearch = selectedWindowID }
-        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        query = trimmed
         filter()
         selectedIndex = query.isEmpty ? index(of: selectionBeforeSearch) ?? 0 : 0
     }

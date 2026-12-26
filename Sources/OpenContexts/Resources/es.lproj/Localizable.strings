@@ -128,3 +128,7 @@
 "Screen Recording" = "Grabación de pantalla";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "Permite la grabación de pantalla para ver las vistas previas. Hasta entonces verás los iconos de las apps.";
 "Request access" = "Solicitar acceso";
+"Groups are read-only." = "Los grupos son de solo lectura.";
+"Group changes are unsaved." = "Los cambios en los grupos no se han guardado.";
+"View Fork Builds…" = "Ver versiones de esta bifurcación…";
+"Choose a key other than Shift, Return, Enter or a window navigation key." = "Elige una tecla distinta de Mayúsculas, Retorno, Intro o las teclas de navegación de ventanas.";

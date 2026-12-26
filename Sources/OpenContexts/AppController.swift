@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import OpenContextsCore
-import Sparkle
 import SwiftUI
 
 @MainActor
@@ -12,18 +11,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let shortcuts = ShortcutController()
     private let settings = AppSettings()
     private lazy var launchAtLogin = LaunchAtLoginController()
-    private let updaterController = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
-    )
 
     private lazy var switcherEditor = SwitcherEditor(store: groupStore, settings: settings, onBegin: { [weak self] id in
         guard let self, self.session != nil else { return }
         _ = self.session?.select(id: id)
         self.shortcuts.keepOpenForEditing()
-        if self.searchSessionID == nil { self.startSearchDismissal() }
+        self.trackSearchFocus()
     }, onEnd: { [weak self] in
         self?.refreshVisibleSwitcher(resetHover: true)
-    }, switchingWithControl: { [weak self] in self?.shortcuts.switchingWithControl == true })
+    }, switchingWithControl: { [weak self] in self?.shortcuts.switchingWithControl == true },
+       allowEdit: { [weak self] in self?.allowGroupEdit() == true })
 
     private var sidebars: [CGDirectDisplayID: SidebarPanel] = [:]
     private var switchers: [CGDirectDisplayID: SwitcherPanel] = [:]
@@ -34,9 +31,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var session: SwitcherSession?
     private var switcherAnchorDisplayID: CGDirectDisplayID?
     private var didRestoreGroups = false
-    private var searchDismissMonitors: [Any] = []
+    private var dismissMonitors: [Any] = []
     private var searchDismissObserver: NSObjectProtocol?
-    private var searchSessionID: UUID?
+    private var presentationID: UUID?
+    private var panelsPending = false
+    private var switcherPending = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -47,14 +46,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.restoreHiddenWindowHistory()
         windowService.setIncludeAllSpaces(settings.showWindowsFromAllDesktops)
         windowService.start()
-        if !windowService.hasAccessibility { showSettings() }
+        if !windowService.hasAccessibility || groupStore.isReadOnly { showSettings() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        stopSearchDismissal()
+        stopDismissal()
         shortcuts.stop()
         windowService.saveHiddenWindowHistory()
         windowService.stop()
+        groupStore.flushPendingChanges()
         sidebars.values.forEach { $0.close() }
         switchers.values.forEach { $0.close() }
     }
@@ -93,18 +93,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else {
                 self.groupStore.updateLiveWindows(windows)
             }
-            DispatchQueue.main.async { [weak self] in
-                self?.updateSidebars()
-                self?.refreshVisibleSwitcher()
-            }
+            self.schedulePanelRefresh(includingSwitcher: true)
         }.store(in: &cancellables)
 
-        windowService.$windowlessApps.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
-            self?.updateSidebars()
+        windowService.$windowlessApps.dropFirst().sink { [weak self] _ in
+            guard self?.settings.showWindowlessApps == true else { return }
+            self?.schedulePanelRefresh()
         }.store(in: &cancellables)
 
         windowService.$fullscreenScreenIDs.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.updateSidebars() }
+            self?.schedulePanelRefresh()
         }
             .store(in: &cancellables)
 
@@ -121,9 +119,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if trusted { _ = self.shortcuts.start() } else { self.shortcuts.stop() }
         }.store(in: &cancellables)
 
+        groupStore.$persistenceErrorDetail.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.configureMenuBar() }
+        }.store(in: &cancellables)
+
         groupStore.$revision.dropFirst().sink { [weak self] _ in
-            self?.updateSidebars()
-            self?.refreshVisibleSwitcher()
+            self?.schedulePanelRefresh(includingSwitcher: true)
         }
             .store(in: &cancellables)
 
@@ -151,6 +152,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .store(in: &cancellables)
     }
 
+    // A scan can publish windows, fullscreen state and groups together. Read them
+    // once, after @Published has committed the new values.
+    private func schedulePanelRefresh(includingSwitcher: Bool = false) {
+        switcherPending = switcherPending || includingSwitcher
+        guard !panelsPending else { return }
+        panelsPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let refreshSwitcher = self.switcherPending
+            self.panelsPending = false
+            self.switcherPending = false
+            self.updateSidebars()
+            if refreshSwitcher { self.refreshVisibleSwitcher() }
+        }
+    }
+
+    private func allowGroupEdit() -> Bool {
+        guard groupStore.isReadOnly else { return true }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.groupStore.isReadOnly else { return }
+            if self.session != nil { self.finishSwitcher(activating: nil) }
+            self.showSettings()
+        }
+        return false
+    }
+
     private func rebuildPanels() {
         if switcherEditor.sourceID != nil { finishSwitcher(activating: nil) }
         sidebars.values.forEach { $0.close() }
@@ -164,16 +191,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 screen: screen,
                 onActivate: { [weak self] in self?.windowService.activate($0) },
                 onReopen: { [weak self] in self?.windowService.reopen($0) },
-                canCloseWindow: { [weak self] in self?.windowService.canClose($0) ?? false },
+                canCloseWindow: { [weak self] id, completion in
+                    self?.windowService.canClose(id, completion: completion)
+                },
                 onCloseWindow: { [weak self] in self?.windowService.close($0) },
                 windowPinPosition: { [weak self] in self?.groupStore.pinPosition(id: $0) },
                 onTogglePin: { [weak self] id in
-                    guard let self else { return }
+                    guard let self, self.allowGroupEdit() else { return }
                     if !self.groupStore.isPinned(id: id) { self.settings.setSidebarUsesSavedOrder(true) }
                     self.groupStore.togglePin(id: id)
                 },
                 onMoveWindow: { [weak self] id, groupID, beforeID, order in
-                    guard let self else { return }
+                    guard let self, self.allowGroupEdit() else { return }
                     self.settings.setSidebarUsesSavedOrder(true)
                     if self.settings.sidebarGroupsEnabled {
                         self.groupStore.moveWindow(id: id, to: groupID, before: beforeID, visibleOrderByGroup: order)
@@ -182,11 +211,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 },
                 onMoveGroup: { [weak self] id, beforeID in
-                    self?.groupStore.moveGroup(id: id, before: beforeID)
+                    guard let self, self.allowGroupEdit() else { return }
+                    self.groupStore.moveGroup(id: id, before: beforeID)
                 },
-                onCreateGroup: { [weak self] in self?.groupStore.createGroup(name: $0) },
-                onRenameGroup: { [weak self] id, name in self?.groupStore.renameGroup(id: id, name: name) },
-                onDeleteGroup: { [weak self] in self?.groupStore.deleteGroup(id: $0) }
+                onCreateGroup: { [weak self] name in
+                    guard let self, self.allowGroupEdit() else { return }
+                    self.groupStore.createGroup(name: name)
+                },
+                onRenameGroup: { [weak self] id, name in
+                    guard let self, self.allowGroupEdit() else { return }
+                    self.groupStore.renameGroup(id: id, name: name)
+                },
+                onDeleteGroup: { [weak self] id in
+                    guard let self, self.allowGroupEdit() else { return }
+                    self.groupStore.deleteGroup(id: id)
+                }
             )
             switchers[id] = SwitcherPanel(
                 screen: screen, editor: switcherEditor,
@@ -282,7 +321,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             beginSwitcher(currentAppOnly: currentAppOnly, reverse: reverse, searchSession: false)
         case let .step(amount):
             session?.step(amount)
-            updateSwitchers(resetHover: true)
+            updateSelection(resetHover: true)
         case let .groupArrow(direction, shifted):
             if let switchingGroupID = session?.groupID {
                 if shifted {
@@ -301,8 +340,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .toggleGroups:
             toggleSwitcherGroups()
         case let .search(query):
+            let previous = session?.query
             session?.search(query)
-            updateSwitchers(resetHover: true)
+            if session?.query != previous { updateSwitchers(resetHover: true) }
         case .commit:
             finishSwitcher(activating: session?.selectedWindowID)
         case .cancel:
@@ -311,7 +351,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func beginSwitcher(currentAppOnly: Bool, reverse: Bool, searchSession: Bool) {
-        stopSearchDismissal()
+        stopDismissal()
         dismissSidebar()
         let pid = currentAppOnly ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil
         guard !currentAppOnly || pid != nil else { finishSwitcher(activating: nil); return }
@@ -321,43 +361,50 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                   focusedID: windowService.focusedWindowID, reverse: reverse, savedOrder: switcherOrder)
         guard session != nil else { finishSwitcher(activating: nil); return }
         switcherAnchorDisplayID = nil
-        if searchSession { startSearchDismissal() }
+        startOutsideClickDismissal()
+        if searchSession { trackSearchFocus() }
         updateSwitchers(resetHover: true)
     }
 
-    private func startSearchDismissal() {
+    private func startOutsideClickDismissal() {
         let sessionID = UUID()
-        searchSessionID = sessionID
+        presentationID = sessionID
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Cancel before modifier release can commit a stale selection. Let the original
+        // click reach its destination, including other windows belonging to this app.
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
-            DispatchQueue.main.async { self?.dismissSearchSession(sessionID) }
-        }) { searchDismissMonitors.append(monitor) }
+            MainActor.assumeIsolated { self?.dismissPresentation(sessionID) }
+        }) { dismissMonitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            if !(event.window is SwitcherPanel), self?.switcherEditor.sourceID == nil {
-                DispatchQueue.main.async { self?.dismissSearchSession(sessionID) }
+            if !(event.window is SwitcherPanel) {
+                MainActor.assumeIsolated { self?.dismissPresentation(sessionID) }
             }
             return event
-        }) { searchDismissMonitors.append(monitor) }
+        }) { dismissMonitors.append(monitor) }
+    }
+
+    private func trackSearchFocus() {
+        guard let sessionID = presentationID, searchDismissObserver == nil else { return }
         searchDismissObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.dismissSearchSession(sessionID) }
+            Task { @MainActor in self?.dismissPresentation(sessionID) }
         }
     }
 
-    private func dismissSearchSession(_ sessionID: UUID) {
-        guard searchSessionID == sessionID, switcherEditor.sourceID == nil else { return }
+    private func dismissPresentation(_ sessionID: UUID) {
+        guard presentationID == sessionID, switcherEditor.sourceID == nil else { return }
         finishSwitcher(activating: nil)
     }
 
-    private func stopSearchDismissal() {
-        searchDismissMonitors.forEach(NSEvent.removeMonitor)
-        searchDismissMonitors = []
+    private func stopDismissal() {
+        dismissMonitors.forEach(NSEvent.removeMonitor)
+        dismissMonitors = []
         if let searchDismissObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(searchDismissObserver)
         }
         searchDismissObserver = nil
-        searchSessionID = nil
+        presentationID = nil
     }
 
     private func refreshVisibleSwitcher(resetHover: Bool = false) {
@@ -376,7 +423,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func selectSwitcherWindow(id: String) {
         guard session?.select(id: id) == true else { return }
-        updateSwitchers()
+        updateSelection(resetHover: false)
+    }
+
+    private func updateSelection(resetHover: Bool) {
+        guard let session, switcherEditor.sourceID == nil else { return }
+        for panel in switchers.values where panel.isVisible {
+            panel.updateSelection(index: session.selectedIndex, resetHover: resetHover)
+        }
     }
 
     private func switcherTargetDisplayIDs() -> Set<CGDirectDisplayID> {
@@ -407,7 +461,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.update(results: session.results, selectedIndex: session.selectedIndex, resetHover: resetHover || !isPresented,
                          groupBySpace: settings.showWindowsFromAllDesktops,
                          query: session.query, totalWindowCount: session.windowCount, language: settings.language,
-                         searchFocused: searchSessionID != nil, scope: scope, previewMode: settings.switcherPreviewMode)
+                         searchFocused: searchDismissObserver != nil, scope: scope, previewMode: settings.switcherPreviewMode)
             if !isPresented { panel.present() }
         }
     }
@@ -428,7 +482,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func finishSwitcher(activating id: String?) {
-        stopSearchDismissal()
+        stopDismissal()
         session = nil
         switcherEditor.finish()
         shortcuts.resetState()
@@ -447,21 +501,31 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "OpenContexts")
+        let groupWarning = groupStore.persistenceErrorDetail
+        let image = NSImage(systemSymbolName: groupWarning == nil ? "rectangle.stack" : "exclamationmark.triangle",
+                            accessibilityDescription: "OpenContexts")
         image?.size = NSSize(width: 18, height: 18)
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.setAccessibilityLabel("OpenContexts")
+        item.button?.toolTip = groupWarning
+        item.button?.setAccessibilityLabel(groupWarning ?? "OpenContexts")
         let menu = NSMenu()
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: L10n.text("Check for Updates…", language: settings.language), action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
-            .target = updaterController
+        menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
+                     action: #selector(showBuilds), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.text("Accessibility Settings…", language: settings.language), action: #selector(requestAccessibility), keyEquivalent: "")
             .target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: L10n.text("Quit OpenContexts", language: settings.language), action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu
         statusItem = item
+    }
+
+    // The upstream Sparkle feed would replace this fork and its saved-order controls.
+    @objc private func showBuilds() {
+        if let url = URL(string: "https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func showSettings() {

@@ -16,11 +16,16 @@ enum PanelSmokeCheck {
         var groupMoves: [(String, String?)] = []
         var reopened: [RunningApp] = []
         var closedWindowIDs: [String] = []
+        var delayCloseProbes = false
+        var deferredProbes: [(Bool) -> Void] = []
         let sidebar = SidebarPanel(
             screen: screen,
             onActivate: { _ in },
             onReopen: { reopened.append($0) },
-            canCloseWindow: { $0 != "smoke-2" },
+            canCloseWindow: { id, completion in
+                if delayCloseProbes { deferredProbes.append(completion) }
+                else { completion(id != "smoke-2") }
+            },
             onCloseWindow: { closedWindowIDs.append($0) },
             windowPinPosition: { $0 == "smoke-1" ? 1 : nil },
             onTogglePin: { _ in },
@@ -255,7 +260,8 @@ enum PanelSmokeCheck {
         sidebar.smokeStopHoverPolling()
         sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(3))],
                        alwaysVisible: true, fullscreen: false, position: .right)
-        guard sidebar.smokeWindowMenusAreValid(windowIDs: Array(windows.prefix(3)).map(\.id)) else {
+        guard sidebar.smokeWindowMenusAreValid(windowIDs: Array(windows.prefix(3)).map(\.id),
+                                            disabledID: windows[2].id) else {
             sidebar.close()
             return fail("sidebar window menus mismatch")
         }
@@ -266,6 +272,19 @@ enum PanelSmokeCheck {
             sidebar.close()
             return fail("sidebar close did not target the selected closable window")
         }
+
+        delayCloseProbes = true
+        guard let oldClose = sidebar.smokeCloseMenuWindow(windows[0].id),
+              let currentClose = sidebar.smokeCloseMenuWindow(windows[0].id),
+              deferredProbes.count == 2, closedWindowIDs == [windows[1].id] else {
+            return fail("waiting for a close probe should leave the command disabled")
+        }
+        deferredProbes[0](true)
+        guard !oldClose.isEnabled, !currentClose.isEnabled else { return fail("stale menu probe applied") }
+        deferredProbes[1](true)
+        guard currentClose.isEnabled else { return fail("active menu probe was discarded") }
+        deferredProbes.removeAll()
+        delayCloseProbes = false
 
         let menuGroup = WindowGroup(id: "menu-group", name: "Menu Group")
         for position in SidebarPosition.allCases {
@@ -666,6 +685,26 @@ enum PanelSmokeCheck {
         let initialIndex = switcherWindows.count - 1
         switcher.show(results: switcherResults, selectedIndex: initialIndex)
         switcher.contentView?.layoutSubtreeIfNeeded()
+        // Alternate the controller's direct step path and an unchanged inventory refresh.
+        // Counting allocations avoids flaky latency thresholds on virtualized Macs.
+        let initialBuilds = switcher.smokeRowBuildCount
+        let steps = 20
+        for index in 0..<steps {
+            if index.isMultiple(of: 2) {
+                switcher.updateSelection(index: index, resetHover: true)
+            } else {
+                switcher.update(results: switcherResults, selectedIndex: index)
+            }
+        }
+        let extraBuilds = switcher.smokeRowBuildCount - initialBuilds
+        print("Switcher: \(initialBuilds) initial rows, \(steps) selection steps, \(extraBuilds) additional rows built")
+        guard initialBuilds == switcherWindows.count, extraBuilds == 0,
+              switcher.smokeHighlightedIndices == [steps - 1], switcher.smokeLayoutIsValid else {
+            switcher.close()
+            sidebar.close()
+            return fail("switcher selection rebuilt rows, left stale highlights or failed to reveal the selection")
+        }
+        switcher.updateSelection(index: initialIndex, resetHover: true)
         guard !switcher.smokeSearchCaret.visible, !switcher.smokeSearchCaret.blinking else {
             switcher.close()
             sidebar.close()
@@ -761,6 +800,12 @@ enum PanelSmokeCheck {
                 return fail("search changed long text layout: normal=\(normalTextLayouts) search=\(searchedLayouts)")
             }
         }
+        switcher.updateSelection(index: 0, resetHover: true)
+        guard switcher.smokeSearchHighlightsAreValid, switcher.smokeHighlightedIndices == [0] else {
+            switcher.close()
+            sidebar.close()
+            return fail("reused rows lost search highlights after a selection change")
+        }
         let desktopWindows = [
             WindowInfo(id: "current-space", appID: "Editor", appName: "Editor", title: "Project", processID: 0,
                        space: WindowSpace(id: 2, index: 2, isCurrent: true)),
@@ -781,6 +826,13 @@ enum PanelSmokeCheck {
             switcher.close()
             sidebar.close()
             return fail("desktop header intercepted window hover selection")
+        }
+        switcher.updateSelection(index: 0, resetHover: false)
+        guard switcher.smokeHighlightedIndices == [0],
+              switcher.smokeSelectedWindowLabel?.hasPrefix("Editor") == true else {
+            switcher.close()
+            sidebar.close()
+            return fail("desktop heading shifted result indices during selection")
         }
         switcher.update(results: WindowSwitcher.filter(desktopWindows, query: "browser", allSpaces: true),
                         selectedIndex: 0, groupBySpace: true, query: "browser", language: .zh)
@@ -837,9 +889,12 @@ enum PanelSmokeCheck {
         // Synthetic windows have no compositor IDs. These checks must never request capture access.
         for mode in [WindowPreviewMode.snapshot, .live] {
             switcher.update(results: Array(switcherResults.prefix(3)), selectedIndex: 1, previewMode: mode)
+            let buildsBeforeSelection = switcher.smokeRowBuildCount
+            switcher.updateSelection(index: 2, resetHover: true)
             sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                            alwaysVisible: true, fullscreen: false, position: .right, previewMode: mode)
-            guard switcher.smokePreviewLayoutIsValid, sidebar.smokeEdgeTargetsAreValid,
+            guard switcher.smokePreviewLayoutIsValid, switcher.smokeHighlightedIndices == [2],
+                  switcher.smokeRowBuildCount == buildsBeforeSelection, sidebar.smokeEdgeTargetsAreValid,
                   sidebar.smokeNaturalContentHeight == 82 else {
                 return fail("preview hit regions or no-permission fallback failed")
             }

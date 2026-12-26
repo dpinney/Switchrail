@@ -128,3 +128,7 @@
 "Screen Recording" = "屏幕录制";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "请允许录制屏幕以显示预览。授权前将显示应用图标。";
 "Request access" = "请求授权";
+"Groups are read-only." = "分组为只读状态。";
+"Group changes are unsaved." = "分组更改尚未保存。";
+"View Fork Builds…" = "查看本分支构建…";
+"Choose a key other than Shift, Return, Enter or a window navigation key." = "请选择 Shift、回车、数字键盘回车和窗口导航键以外的按键。";

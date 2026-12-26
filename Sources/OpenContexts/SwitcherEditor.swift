@@ -8,13 +8,16 @@ final class SwitcherEditor: NSObject {
     private let settings: AppSettings
     private let onBegin: (String) -> Void
     private let onEnd: () -> Void
+    private let allowEdit: () -> Bool
     let switchingWithControl: () -> Bool
     private(set) var sourceID: String?
     private(set) var isShowingMenu = false
     var visiblePins: Set<String> { settings.switcherShowsPins ? store.pinnedWindowIDs : [] }
 
     init(store: GroupStore, settings: AppSettings, onBegin: @escaping (String) -> Void,
-         onEnd: @escaping () -> Void, switchingWithControl: @escaping () -> Bool = { false }) {
+         onEnd: @escaping () -> Void, switchingWithControl: @escaping () -> Bool = { false },
+         allowEdit: @escaping () -> Bool = { true }) {
+        self.allowEdit = allowEdit
         self.switchingWithControl = switchingWithControl
         self.store = store
         self.settings = settings
@@ -46,7 +49,7 @@ final class SwitcherEditor: NSObject {
     }
 
     func drop(on target: String, after: Bool) {
-        guard let sourceID, canDrop(on: target) else { return }
+        guard let sourceID, canDrop(on: target), allowEdit() else { return }
         let group = store.groupIDsByWindowID[sourceID] ?? GroupStore.ungroupedID
         let windows = store.windows(in: group)
         guard let source = windows.first(where: { $0.id == sourceID }),
@@ -91,13 +94,13 @@ final class SwitcherEditor: NSObject {
     }
 
     @objc private func togglePin(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
+        guard let id = sender.representedObject as? String, allowEdit() else { return }
         if !isPinned(id) { settings.setSwitcherUsesSidebarOrder(true) }
         store.togglePin(id: id)
     }
 
     @objc private func moveToGroup(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [String], pair.count == 2,
+        guard let pair = sender.representedObject as? [String], pair.count == 2, allowEdit(),
               (store.groupIDsByWindowID[pair[0]] ?? GroupStore.ungroupedID) != pair[1] else { return }
         store.moveWindow(id: pair[0], to: pair[1])
     }

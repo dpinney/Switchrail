@@ -128,3 +128,7 @@
 "Screen Recording" = "Enregistrement de l’écran";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "Autorisez l’enregistrement de l’écran pour afficher les aperçus. D’ici là, les icônes des apps restent visibles.";
 "Request access" = "Demander l’accès";
+"Groups are read-only." = "Les groupes sont en lecture seule.";
+"Group changes are unsaved." = "Les modifications des groupes ne sont pas enregistrées.";
+"View Fork Builds…" = "Voir les versions de cette branche…";
+"Choose a key other than Shift, Return, Enter or a window navigation key." = "Choisissez une touche autre que Maj, Retour, Entrée ou une touche de navigation entre les fenêtres.";

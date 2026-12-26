@@ -27,7 +27,7 @@ struct KeyboardShortcut: Codable, Equatable {
     }
     var isValid: Bool { hasValidKey && !modifiers.isEmpty }
     var isValidGroupMode: Bool {
-        hasValidKey && ![48, 50, 51, 123, 124, 125, 126].contains(keyCode)
+        hasValidKey && ![36, 48, 50, 51, 76, 123, 124, 125, 126].contains(keyCode)
     }
     var display: String {
         (modifiers.contains(.maskControl) ? "⌃" : "")
@@ -123,9 +123,18 @@ private struct ShortcutState {
         isSwitching ? .step(amount) : nil
     }
 
+    // NSEvent also encodes navigation and function keys as private-use scalars.
+    static func acceptsText(_ characters: String) -> Bool {
+        !characters.isEmpty && characters.unicodeScalars.allSatisfy { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: false
+            default: true
+            }
+        }
+    }
+
     mutating func appendToSearch(_ characters: String) -> SwitcherAction? {
-        guard isSwitching, !characters.isEmpty,
-              characters.unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) else { return nil }
+        guard isSwitching, Self.acceptsText(characters) else { return nil }
         searchQuery += characters
         return .search(searchQuery)
     }
@@ -175,6 +184,7 @@ final class ShortcutController: ObservableObject {
                    sidebar: KeyboardShortcut? = .sidebar, search: KeyboardShortcut? = nil,
                    groupMode: KeyboardShortcut? = nil, switcherGroupsEnabled: Bool = true) {
         guard allWindows.isValid, currentApp.isValid, !allWindows.conflicts(with: currentApp),
+              groupMode?.isValidGroupMode != false,
               sidebar.map({ $0.isValid && !$0.conflicts(with: allWindows) && !$0.conflicts(with: currentApp) }) ?? true,
               search.map({ $0.isValid && !$0.conflicts(with: allWindows) && !$0.conflicts(with: currentApp)
                   && !(sidebar?.conflicts(with: $0) ?? false) && groupMode?.keyCode != $0.keyCode }) ?? true,
@@ -227,7 +237,7 @@ final class ShortcutController: ObservableObject {
             }
         } else {
             recordingErrorKey = recordingTarget == .groupMode
-                ? "Choose a key other than Shift or the window navigation keys."
+                ? "Choose a key other than Shift, Return, Enter or a window navigation key."
                 : "Use Command, Option or Control with a key; Shift is reserved for reverse switching."
         }
     }
@@ -356,7 +366,12 @@ final class ShortcutController: ObservableObject {
                            isRepeat: Bool = false) -> SwitcherAction? {
         let shifted = flags.contains(.maskShift)
         let modifiers = flags.intersection(KeyboardShortcut.modifierMask)
+        // An arrow assigned to a switching shortcut still cycles on subsequent presses.
         if switcherGroupsEnabled, state.isSwitching, modifiers == state.heldModifiers, keyCode == 123 || keyCode == 124 {
+            if allWindowsShortcut.matches(keyCode: keyCode, flags: flags)
+                || currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
+                return state.step(shifted ? -1 : 1)
+            }
             return isRepeat ? nil : .groupArrow(keyCode == 123 ? -1 : 1, shifted: shifted)
         }
         if !shifted, sidebarShortcut?.matches(keyCode: keyCode, flags: flags) == true {
@@ -375,6 +390,12 @@ final class ShortcutController: ObservableObject {
             }
             if switcherGroupsEnabled, let groupModeShortcut, keyCode == groupModeShortcut.keyCode, !shifted,
                modifiers == state.heldModifiers.union(groupModeShortcut.modifiers) {
+                // Preserve a user's bare group shortcut during modifier-held switching.
+                // In the persistent search field it is ordinary text. Function keys still work.
+                if state.isSearchSession, modifiers.isEmpty, let characters,
+                   ShortcutState.acceptsText(characters) {
+                    return state.appendToSearch(characters)
+                }
                 return isRepeat ? nil : .toggleGroups
             }
             if state.searchQuery.isEmpty,
@@ -584,7 +605,10 @@ final class ShortcutController: ObservableObject {
               searchController.keyAction(keyCode: 49, flags: .maskCommand, characters: " ") == .search("wqC "),
               searchController.keyAction(keyCode: 51, flags: .maskCommand) == .search("wqC"),
               searchController.keyAction(keyCode: 48, flags: [.maskCommand, .maskShift]) == .step(-1),
-              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "中") == nil,
+              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "中") == .search("wqC中"),
+              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "é") == .search("wqC中é"),
+              searchController.keyAction(keyCode: 51, flags: .maskCommand) == .search("wqC中"),
+              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "\n") == nil,
               searchController.keyAction(keyCode: 122, flags: .maskCommand, characters: "\u{f704}") == nil,
               searchController.modifierAction(flags: []) == .commit,
               searchController.state.searchQuery.isEmpty,
@@ -603,6 +627,12 @@ final class ShortcutController: ObservableObject {
               searchController.state.searchQuery.isEmpty else { return false }
         let groupKey = KeyboardShortcut(keyCode: 118, modifiers: .maskAlternate, keyLabel: "F4")
         let arrow = KeyboardShortcut(keyCode: 124, modifiers: .maskCommand, keyLabel: "→")
+        let arrows = ShortcutController()
+        arrows.configure(allWindows: arrow, currentApp: .currentApp)
+        guard arrows.keyAction(keyCode: 124, flags: .maskCommand) == .begin(currentAppOnly: false, reverse: false),
+              arrows.keyAction(keyCode: 124, flags: .maskCommand) == .step(1),
+              arrows.keyAction(keyCode: 124, flags: [.maskCommand, .maskShift]) == .step(-1),
+              arrows.modifierAction(flags: []) == .commit else { return false }
         let grouped = ShortcutController()
         grouped.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: arrow, groupMode: groupKey)
         guard grouped.keyAction(keyCode: 123, flags: .maskCommand) == nil,
@@ -713,6 +743,19 @@ final class ShortcutController: ObservableObject {
                     "search must still begin after rejected configuration"),
               check(controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == .toggleSidebar
                   && !controller.state.isSwitching, "sidebar shortcut must retain priority") else { return false }
+        let letter = KeyboardShortcut(keyCode: 5, modifiers: [], keyLabel: "G")
+        controller.configure(allWindows: .allWindows, currentApp: .currentApp, search: .search, groupMode: letter)
+        guard check(!KeyboardShortcut(keyCode: 36, modifiers: [], keyLabel: "Return").isValidGroupMode
+                  && !KeyboardShortcut(keyCode: 76, modifiers: .maskCommand, keyLabel: "Enter").isValidGroupMode,
+                    "Return and keypad Enter are reserved"),
+              check(controller.keyAction(keyCode: 49, flags: .maskAlternate) == .beginSearch
+                  && controller.keyAction(keyCode: 5, flags: [], characters: "g") == .search("g")
+                  && controller.keyAction(keyCode: 53, flags: []) == .cancel,
+                    "bare letters are text while searching"),
+              check(controller.keyAction(keyCode: 48, flags: .maskCommand) != nil
+                  && controller.keyAction(keyCode: 5, flags: .maskCommand, characters: "g") == .toggleGroups
+                  && controller.keyAction(keyCode: 53, flags: .maskCommand) == .cancel,
+                    "a bare group binding still works while holding the switcher shortcut") else { return false }
         let groupKey = KeyboardShortcut(keyCode: 118, modifiers: [], keyLabel: "F4")
         controller.configure(allWindows: .allWindows, currentApp: .currentApp, search: .search, groupMode: groupKey)
         guard check(controller.keyAction(keyCode: 49, flags: .maskAlternate) == .beginSearch,

@@ -26,34 +26,40 @@ enum WindowSpaces {
         let displays: @convention(c) (Int32) -> Unmanaged<CFArray>?
         let windows: @convention(c) (Int32, UInt32, CFArray, UInt32,
                                     UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>) -> Unmanaged<CFArray>?
-        let windowID: @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
-        let element: @convention(c) (CFData) -> Unmanaged<AXUIElement>?
     }
+
+    // Current-desktop identification and thumbnails do not depend on SkyLight or remote discovery.
+    private typealias WindowIDGetter = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    private typealias ElementCreator = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
+    private static let readID: WindowIDGetter? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(symbol, to: WindowIDGetter.self)
+    }()
+    private static let createElement: ElementCreator? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementCreateWithRemoteToken") else { return nil }
+        return unsafeBitCast(symbol, to: ElementCreator.self)
+    }()
 
     // Load the read-only private APIs at runtime so unsupported macOS versions can fall back safely.
     private static let api: API? = {
         guard let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
               let connection = dlsym(library, "SLSMainConnectionID"),
               let displays = dlsym(library, "SLSCopyManagedDisplaySpaces"),
-              let windows = dlsym(library, "SLSCopyWindowsWithOptionsAndTags"),
-              let windowID = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow"),
-              let element = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementCreateWithRemoteToken") else { return nil }
+              let windows = dlsym(library, "SLSCopyWindowsWithOptionsAndTags") else { return nil }
         return API(connection: unsafeBitCast(connection, to: (@convention(c) () -> Int32).self),
                    displays: unsafeBitCast(displays, to: (@convention(c) (Int32) -> Unmanaged<CFArray>?).self),
                    windows: unsafeBitCast(windows, to: (@convention(c) (Int32, UInt32, CFArray, UInt32,
-                       UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>) -> Unmanaged<CFArray>?).self),
-                   windowID: unsafeBitCast(windowID, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self),
-                   element: unsafeBitCast(element, to: (@convention(c) (CFData) -> Unmanaged<AXUIElement>?).self))
+                       UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>) -> Unmanaged<CFArray>?).self))
     }()
 
     static func windowID(of element: AXUIElement) -> CGWindowID? {
         var id: CGWindowID = 0
-        guard api?.windowID(element, &id) == .success, id != 0 else { return nil }
+        guard readID?(element, &id) == .success, id != 0 else { return nil }
         return id
     }
 
-    static func query() -> Snapshot? {
-        guard let api, let displays = api.displays(api.connection())?.takeRetainedValue() as? [[String: Any]],
+    static func query(includeOwners: Bool = true) -> Snapshot? {
+        guard readID != nil, let api, let displays = api.displays(api.connection())?.takeRetainedValue() as? [[String: Any]],
               !displays.isEmpty else { return nil }
         var spaces: [WindowSpace] = []
         var membership: [CGWindowID: [WindowSpace]] = [:]
@@ -71,6 +77,7 @@ enum WindowSpaces {
             }
         }
         guard !spaces.isEmpty else { return nil }
+        if !includeOwners { return Snapshot(spaces: spaces, membership: membership, owners: [:]) }
         var owners: [CGWindowID: pid_t] = [:]
         let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
@@ -84,7 +91,7 @@ enum WindowSpaces {
     }
 
     static func discoverWindows(pid: pid_t, targets: Set<CGWindowID>, state: inout DiscoveryState) -> [AXUIElement] {
-        guard let api, !targets.isEmpty else { return [] }
+        guard !targets.isEmpty, let readID, let createElement else { return [] }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.08
         var remaining = targets.subtracting(state.windows.keys)
         if !remaining.isSubset(of: state.unresolved) { state.cursor = 0 }
@@ -99,13 +106,13 @@ enum WindowSpaces {
             }
             var field = state.cursor.littleEndian
             withUnsafeBytes(of: &field) { token.append(contentsOf: $0) }
-            guard let element = api.element(token as CFData)?.takeRetainedValue() else {
+            guard let element = createElement(token as CFData)?.takeRetainedValue() else {
                 state.cursor &+= 1
                 continue
             }
             AXUIElementSetMessagingTimeout(element, 0.02)
             var id: CGWindowID = 0
-            let idResult = api.windowID(element, &id)
+            let idResult = readID(element, &id)
             if idResult == .cannotComplete { break }
             guard idResult == .success, remaining.contains(id) else { state.cursor &+= 1; continue }
             var role: CFTypeRef?

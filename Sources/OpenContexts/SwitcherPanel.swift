@@ -9,11 +9,26 @@ final class SwitcherPanel: NSPanel {
         let count: Int
     }
 
-    struct GroupScope {
+    struct GroupScope: Equatable {
         let selectedID: String?
         let tabs: [GroupTab]
         let windowGroupNames: [String: String]
         let shortcut: String?
+    }
+
+    // Selection and pointer location change on nearly every keypress. All other
+    // inputs must still invalidate the layout when the inventory or settings change.
+    private struct Presentation: Equatable {
+        let results: [WindowSearch.Match]
+        let groupBySpace: Bool
+        let query: String
+        let totalWindowCount: Int?
+        let language: AppLanguage
+        let searchFocused: Bool
+        let scope: GroupScope?
+        let previewMode: WindowPreviewMode
+        let pins: Set<String>
+        let area: NSRect
     }
 
     private let editor: SwitcherEditor?
@@ -39,6 +54,10 @@ final class SwitcherPanel: NSPanel {
     private let onSelect: (String) -> Void
     private let onSelectGroup: (String) -> Void
     private let displayScreen: NSScreen
+    private var presentation: Presentation?
+    // Search result indices exclude the desktop headings interleaved by NSStackView.
+    private var rows: [SwitcherRow] = []
+    private(set) var smokeRowBuildCount = 0
     private weak var selectedRow: SwitcherRow?
     private var hoverOrigin = NSEvent.mouseLocation
 
@@ -192,14 +211,32 @@ final class SwitcherPanel: NSPanel {
         revealSelectedRow()
     }
 
+    func updateSelection(index: Int, resetHover: Bool) {
+        if resetHover { hoverOrigin = NSEvent.mouseLocation }
+        let next = rows.indices.contains(index) ? rows[index] : nil
+        guard next !== selectedRow else { return }
+        selectedRow?.displaySelection(false)
+        next?.displaySelection(true)
+        selectedRow = next
+        revealSelectedRow()
+    }
+
     func update(results: [WindowSearch.Match], selectedIndex: Int, resetHover: Bool = false,
                 groupBySpace: Bool = false,
                 query: String = "", totalWindowCount: Int? = nil, language: AppLanguage = .system,
                 searchFocused: Bool = false, scope: GroupScope? = nil, previewMode: WindowPreviewMode = .off) {
-        if resetHover {
-            hoverOrigin = NSEvent.mouseLocation
-        }
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let area = displayScreen.visibleFrame
+        let pins = editor?.visiblePins ?? []
+        let next = Presentation(results: results, groupBySpace: groupBySpace, query: query,
+                                totalWindowCount: totalWindowCount, language: language, searchFocused: searchFocused,
+                                scope: scope, previewMode: previewMode, pins: pins, area: area)
+        if presentation == next {
+            updateSelection(index: selectedIndex, resetHover: resetHover)
+            return
+        }
+        if resetHover { hoverOrigin = NSEvent.mouseLocation }
+        presentation = next
         let groupChanged = updateGroupBar(scope, language: language)
         queryLabel.stringValue = query.isEmpty ? L10n.text("Type an app name or window title", language: language) : query
         queryLabel.textColor = query.isEmpty ? .secondaryLabelColor : .labelColor
@@ -216,15 +253,17 @@ final class SwitcherPanel: NSPanel {
             stack.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
+        rows.removeAll(keepingCapacity: true)
 
-        let area = displayScreen.visibleFrame
         let width = max(320, min(previewMode == .off ? 600 : 720, area.width - 48))
         // Leave room for a title, group label and pin even on a narrow display.
         let rowMode: WindowPreviewMode = width >= 500 ? previewMode : .off
-        let pins = editor?.visiblePins ?? []
         var selectedRow: SwitcherRow?
         var sectionCount = 0
         var previousSpaceID: UInt64?
+        // Share app icons across sibling windows. Resolve them afresh on the next
+        // rebuild so a relaunched process cannot inherit a stale icon.
+        var icons: [String: NSImage] = [:]
         for (index, match) in results.enumerated() {
             let window = match.window
             if groupBySpace, index == 0 || previousSpaceID != window.space?.id {
@@ -252,8 +291,11 @@ final class SwitcherPanel: NSPanel {
                 sectionCount += 1
             }
             previousSpaceID = window.space?.id
+            let iconKey = "\(window.processID):\(window.appID)"
+            if icons[iconKey] == nil { icons[iconKey] = resolvedApplicationIcon(for: window) }
             let row = SwitcherRow(
-                match: match, selected: index == selectedIndex, previewMode: rowMode,
+                match: match, icon: icons[iconKey] ?? fallbackApplicationIcon(for: window),
+                selected: index == selectedIndex, previewMode: rowMode,
                 editor: editor, pinned: pins.contains(window.id), canReorder: query.isEmpty, language: language,
                 groupName: scope?.selectedID == nil ? scope?.windowGroupNames[window.id] : nil,
                 onPointerMove: { [weak self] pointer in
@@ -262,6 +304,8 @@ final class SwitcherPanel: NSPanel {
                 },
                 action: { [weak self] in self?.onActivate(window.id) }
             )
+            rows.append(row)
+            smokeRowBuildCount += 1
             stack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
             if index == selectedIndex { selectedRow = row }
@@ -284,6 +328,7 @@ final class SwitcherPanel: NSPanel {
     }
 
     func hideSwitcher() {
+        presentation = nil
         updateSearchCaret(focused: false, empty: true)
         orderOut(nil)
         WindowPreviewView.endReveal(in: self)
@@ -482,18 +527,21 @@ private final class SwitcherRow: NSButton {
     private let callback: () -> Void
     private let appLabel: NSTextField
     private let iconView: NSView
-    private let record: WindowInfo
+    private let match: WindowSearch.Match
+    private var record: WindowInfo { match.window }
     private let editor: SwitcherEditor?
     private let canReorder: Bool
     private var pressLocation: NSPoint?
     private var isMoving = false
     private let insertionLine = CALayer()
     private let titleLabel: NSTextField
-    private let selected: Bool
+    private weak var groupLabel: NSTextField?
+    private weak var pinView: NSImageView?
+    private var selected = false
     private let onPointerMove: (NSPoint) -> Void
     private var trackingArea: NSTrackingArea?
 
-    init(match: WindowSearch.Match, selected: Bool, previewMode: WindowPreviewMode,
+    init(match: WindowSearch.Match, icon: NSImage, selected: Bool, previewMode: WindowPreviewMode,
          editor: SwitcherEditor?, pinned: Bool, canReorder: Bool, language: AppLanguage, groupName: String? = nil,
          onPointerMove: @escaping (NSPoint) -> Void,
          action: @escaping () -> Void) {
@@ -501,10 +549,9 @@ private final class SwitcherRow: NSButton {
         callback = action
         self.onPointerMove = onPointerMove
         appLabel = NSTextField(labelWithString: window.appName)
-        self.record = window
+        self.match = match
         self.editor = editor
         self.canReorder = canReorder
-        let icon = applicationIcon(for: window)
         if previewMode == .off {
             let image = NSImageView(image: icon)
             image.imageScaling = .scaleProportionallyDown
@@ -513,30 +560,15 @@ private final class SwitcherRow: NSButton {
             iconView = WindowPreviewView(window: window, mode: previewMode, fallback: icon)
         }
         titleLabel = NSTextField(labelWithString: window.displayTitle)
-        self.selected = selected
         super.init(frame: .zero)
         title = ""
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = Self.cornerRadius
-        layer?.backgroundColor = selected ? appAccentColor.cgColor : NSColor.clear.cgColor
-        let textColor = selected ? NSColor.white : NSColor.labelColor
         appLabel.alignment = .right
         appLabel.font = .systemFont(ofSize: 13)
-        appLabel.textColor = textColor
         appLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.font = .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
-        titleLabel.textColor = textColor
         titleLabel.lineBreakMode = .byTruncatingTail
-        for (label, ranges) in [(appLabel, match.appRanges), (titleLabel, match.titleRanges)] where !ranges.isEmpty {
-            let text = NSMutableAttributedString(attributedString: label.attributedStringValue)
-            for range in ranges {
-                text.addAttributes([.backgroundColor: NSColor(srgbRed: 1, green: 229 / 255,
-                                                              blue: 138 / 255, alpha: 1),
-                                    .foregroundColor: NSColor.black], range: range)
-            }
-            label.attributedStringValue = text
-        }
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         [appLabel, iconView, titleLabel].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -545,7 +577,7 @@ private final class SwitcherRow: NSButton {
         if pinned {
             let pin = NSImageView()
             pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
-            pin.contentTintColor = selected ? .white : .secondaryLabelColor
+            pinView = pin
             pin.translatesAutoresizingMaskIntoConstraints = false
             addSubview(pin)
             NSLayoutConstraint.activate([
@@ -559,7 +591,7 @@ private final class SwitcherRow: NSButton {
         if let groupName {
             let groupLabel = NSTextField(labelWithString: groupName)
             groupLabel.font = .systemFont(ofSize: 11, weight: .medium)
-            groupLabel.textColor = selected ? .white : .secondaryLabelColor
+            self.groupLabel = groupLabel
             groupLabel.lineBreakMode = .byTruncatingTail
             groupLabel.setContentHuggingPriority(.required, for: .horizontal)
             groupLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -592,13 +624,37 @@ private final class SwitcherRow: NSButton {
         if editor != nil, canReorder {
             toolTip = L10n.text("Drag to reorder within a group", language: language)
         }
-        setAccessibilitySelected(selected)
+        displaySelection(selected)
         let detail = window.displayTitle == window.appName ? nil : window.displayTitle
         let pinLabel = pinned ? L10n.text("Pin", language: language) : nil
         setAccessibilityLabel([window.appName, detail, pinLabel, groupName].compactMap { $0 }.joined(separator: ", "))
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func displaySelection(_ selected: Bool) {
+        self.selected = selected
+        layer?.backgroundColor = selected ? appAccentColor.cgColor : NSColor.clear.cgColor
+        groupLabel?.textColor = selected ? .white : .secondaryLabelColor
+        pinView?.contentTintColor = selected ? .white : .secondaryLabelColor
+        // Start with plain text each time so a highlighted first character cannot
+        // propagate its color to the rest of a previously selected label.
+        if !match.appRanges.isEmpty { appLabel.stringValue = record.appName }
+        if !match.titleRanges.isEmpty { titleLabel.stringValue = record.displayTitle }
+        titleLabel.font = .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
+        for (label, ranges) in [(appLabel, match.appRanges), (titleLabel, match.titleRanges)] {
+            label.textColor = selected ? .white : .labelColor
+            guard !ranges.isEmpty else { continue }
+            let text = NSMutableAttributedString(attributedString: label.attributedStringValue)
+            for range in ranges {
+                text.addAttributes([.backgroundColor: NSColor(srgbRed: 1, green: 229 / 255,
+                                                              blue: 138 / 255, alpha: 1),
+                                    .foregroundColor: NSColor.black], range: range)
+            }
+            label.attributedStringValue = text
+        }
+        setAccessibilitySelected(selected)
+    }
 
     override func rightMouseDown(with event: NSEvent) {
         guard let editor else { super.rightMouseDown(with: event); return }
@@ -702,7 +758,8 @@ private final class SwitcherRow: NSButton {
     }
 
     fileprivate var smokeSelectionAppearanceIsValid: Bool {
-        selected
+        guard isAccessibilitySelected() == selected else { return false }
+        return selected
             ? layer?.backgroundColor == appAccentColor.cgColor
                 && appLabel.textColor == .white && titleLabel.textColor == .white
             : layer?.backgroundColor == NSColor.clear.cgColor
@@ -741,9 +798,4 @@ private final class SwitcherRow: NSButton {
 
 private final class FlippedStackView: NSStackView {
     override var isFlipped: Bool { true }
-}
-
-@MainActor
-private func applicationIcon(for window: WindowInfo) -> NSImage {
-    resolvedApplicationIcon(for: window) ?? fallbackApplicationIcon(for: window)
 }

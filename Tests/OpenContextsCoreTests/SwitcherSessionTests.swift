@@ -13,6 +13,24 @@ final class SwitcherSessionTests: XCTestCase {
                                      focusedID: "a", reverse: reverse))
     }
 
+    func testTrailingSpacesAndEmptyBackspacePreserveSelection() throws {
+        var session = try start()
+        session.search(" ")
+        XCTAssertEqual(session.selectedWindowID, "b")
+        session.search("Editor")
+        session.step(1)
+        XCTAssertEqual(session.selectedWindowID, "b")
+        session.search("Editor ")
+        session.search("Editor")
+        XCTAssertEqual(session.selectedWindowID, "b")
+        session.search("Editor Alpha")
+        XCTAssertEqual(session.selectedWindowID, "a")
+        session.search("")
+        session.step(1)
+        session.search("")
+        XCTAssertEqual(session.selectedWindowID, "c")
+    }
+
     func testInitialSelectionAndWrapping() throws {
         var session = try start()
         XCTAssertEqual(session.selectedWindowID, "b")

@@ -19,7 +19,8 @@ public final class GroupStore: ObservableObject {
     @Published public private(set) var revision = 0
     public private(set) var persistenceError: String?
     public private(set) var persistenceErrorOperation: PersistenceErrorOperation?
-    public private(set) var persistenceErrorDetail: String?
+    @Published public private(set) var persistenceErrorDetail: String?
+    public var isReadOnly: Bool { persistenceErrorOperation == .read }
 
     private struct SavedWindow: Codable, Equatable {
         let id: String
@@ -51,7 +52,9 @@ public final class GroupStore: ObservableObject {
     private var activeWindows: [String: WindowInfo] = [:]
     private var activeWindowOrder: [String] = []
     private var savedIDByWindowID: [String: String] = [:]
-    private var persistenceBlocked = false
+    // Only newly discovered, unedited rows may be rebound when AX supplies a late identity.
+    private var provisionalIDs = Set<String>()
+    private var pendingSave: DispatchWorkItem?
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? Self.defaultFileURL
@@ -61,27 +64,24 @@ public final class GroupStore: ObservableObject {
     }
 
     public func reconcile(_ windows: [WindowInfo]) {
+        guard !isReadOnly else { updateLiveWindows(windows); return }
         let (incoming, uniqueWindows) = Self.deduplicated(windows)
         guard incoming != activeWindows else { return }
         updateActiveWindowOrder(uniqueWindows)
 
         savedIDByWindowID = savedIDByWindowID.filter { incoming[$0.key] != nil }
 
-        for window in uniqueWindows {
-            guard let savedID = savedIDByWindowID[window.id] else { continue }
-            updateSavedWindow(id: savedID, from: window)
-        }
-
-        let newWindows = activeWindowOrder.compactMap { incoming[$0] }.filter { savedIDByWindowID[$0.id] == nil }
+        // Match the prior identities before changing metadata on provisional rows.
         restoreBindings(for: uniqueWindows)
-
-        for window in newWindows {
+        for id in activeWindowOrder {
+            guard let window = incoming[id] else { continue }
             if let savedID = savedIDByWindowID[window.id] {
                 updateSavedWindow(id: savedID, from: window)
             } else {
                 let saved = SavedWindow(window)
                 windowsByGroup[Self.ungroupedID, default: []].append(saved)
                 savedIDByWindowID[window.id] = saved.id
+                provisionalIDs.insert(saved.id)
             }
         }
 
@@ -91,9 +91,54 @@ public final class GroupStore: ObservableObject {
 
     public func updateLiveWindows(_ windows: [WindowInfo]) {
         let (incoming, uniqueWindows) = Self.deduplicated(windows)
+        // Recency-only updates never affect our saved order.
+        guard incoming != activeWindows else { return }
         restoreBindings(for: uniqueWindows)
+        if !isReadOnly { refreshIdentities(uniqueWindows) }
         activeWindows = incoming
         updateActiveWindowOrder(uniqueWindows)
+    }
+
+    /// Keep a useful identity for grouped windows without writing every title, badge or clock tick.
+    private func refreshIdentities(_ windows: [WindowInfo]) {
+        var updates: [String: WindowInfo] = [:]
+        for window in windows {
+            guard let old = activeWindows[window.id], let savedID = savedIDByWindowID[window.id],
+                  old.title != window.title || old.documentURL != window.documentURL else { continue }
+            updates[savedID] = window
+        }
+        guard !updates.isEmpty else { return }
+        var needsSave = false
+        for group in groups {
+            guard let records = windowsByGroup[group.id] else { continue }
+            for (index, saved) in records.enumerated() {
+                guard let window = updates[saved.id], saved.appID == window.appID,
+                      group.id != Self.ungroupedID || saved.pinnedPosition != nil else { continue }
+                let hasDocument = window.documentURL?.isEmpty == false
+                // Never replace a known document with an empty attribute during a transient AX failure.
+                if hasDocument {
+                    guard saved.documentURL != window.documentURL else { continue }
+                } else {
+                    guard saved.documentURL?.isEmpty != false, saved.title != window.title,
+                          !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                }
+                windowsByGroup[group.id]?[index].title = window.title
+                windowsByGroup[group.id]?[index].documentURL = window.documentURL
+                needsSave = true
+            }
+        }
+        if needsSave { scheduleSave() }
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let task = DispatchWorkItem { [weak self] in self?.save() }
+        pendingSave = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+    }
+
+    public func flushPendingChanges() {
+        if pendingSave != nil { save() }
     }
 
     private static func deduplicated(_ windows: [WindowInfo]) -> ([String: WindowInfo], [WindowInfo]) {
@@ -123,8 +168,15 @@ public final class GroupStore: ObservableObject {
     }
 
     /// The same live rows as the sidebar, including pinned positions and newly opened windows.
-    public var orderedWindowIDs: [String] {
-        groups.flatMap { windows(in: $0.id).map(\.id) }
+    public var orderedWindowIDs: [String] { orderedWindows.map(\.id) }
+
+    private var windowIDBySavedID: [String: String] {
+        Dictionary(uniqueKeysWithValues: savedIDByWindowID.map { ($0.value, $0.key) })
+    }
+
+    private var orderedWindows: [WindowInfo] {
+        let lookup = windowIDBySavedID
+        return groups.flatMap { windows(in: $0.id, liveIDs: lookup) }
     }
 
     public var pinnedWindowIDs: Set<String> {
@@ -134,7 +186,7 @@ public final class GroupStore: ObservableObject {
 
     /// Group headings and order are presentation choices. Turning either off never edits the store.
     public func sidebarWindows(recent: [WindowInfo], grouped: Bool, savedOrder: Bool) -> [String: [WindowInfo]] {
-        let ordered = savedOrder ? groups.flatMap { windows(in: $0.id) } : recent
+        let ordered = savedOrder ? orderedWindows : recent
         let current = ordered.filter(\.isOnCurrentSpace)
         guard grouped else { return [Self.ungroupedID: current] }
         let membership = groupIDsByWindowID
@@ -155,7 +207,10 @@ public final class GroupStore: ObservableObject {
 
     public func windows(in groupID: String) -> [WindowInfo] {
         guard groups.contains(where: { $0.id == groupID }) else { return [] }
-        let windowIDBySavedID = Dictionary(uniqueKeysWithValues: savedIDByWindowID.map { ($0.value, $0.key) })
+        return windows(in: groupID, liveIDs: windowIDBySavedID)
+    }
+
+    private func windows(in groupID: String, liveIDs windowIDBySavedID: [String: String]) -> [WindowInfo] {
         let savedWindows = windowsByGroup[groupID, default: []].compactMap { saved in
             windowIDBySavedID[saved.id].flatMap { activeWindows[$0] }
         }
@@ -169,6 +224,7 @@ public final class GroupStore: ObservableObject {
             }
             return (liveID, position)
         }
+        guard !pinned.isEmpty else { return visible }
         let byID = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0) })
         return Self.arrangedWindowIDs(visible.map(\.id), pinned: pinned).compactMap { byID[$0] }
     }
@@ -180,7 +236,7 @@ public final class GroupStore: ObservableObject {
 
     public static func availablePinnedPosition(_ requested: Int, occupied: Set<Int>, count: Int) -> Int {
         guard count > 0 else { return 0 }
-        var position = min(requested, count - 1)
+        var position = max(0, min(requested, count - 1))
         while occupied.contains(position) && position < count - 1 { position += 1 }
         while occupied.contains(position) && position > 0 { position -= 1 }
         if occupied.contains(position) {
@@ -191,15 +247,15 @@ public final class GroupStore: ObservableObject {
     }
 
     public static func arrangedWindowIDs(_ ids: [String], pinned: [(String, Int)]) -> [String] {
-        guard !ids.isEmpty else { return [] }
+        guard !ids.isEmpty, !pinned.isEmpty else { return ids }
         var slots = [String?](repeating: nil, count: ids.count)
+        let visibleIDs = Set(ids)
+        var occupied = Set<Int>()
         var pinnedIDs = Set<String>()
-        for (id, requested) in pinned where ids.contains(id) {
-            let position = availablePinnedPosition(requested,
-                                                   occupied: Set(slots.indices.filter { slots[$0] != nil }),
-                                                   count: slots.count)
+        for (id, requested) in pinned where visibleIDs.contains(id) && pinnedIDs.insert(id).inserted {
+            let position = availablePinnedPosition(requested, occupied: occupied, count: slots.count)
             slots[position] = id
-            pinnedIDs.insert(id)
+            occupied.insert(position)
         }
         let unpinned = ids.filter { !pinnedIDs.contains($0) }
         var next = 0
@@ -211,6 +267,7 @@ public final class GroupStore: ObservableObject {
     }
 
     public func createGroup(name: String) {
+        guard !isReadOnly else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         let group = WindowGroup(id: UUID().uuidString, name: name)
@@ -220,6 +277,7 @@ public final class GroupStore: ObservableObject {
     }
 
     public func renameGroup(id: String, name: String) {
+        guard !isReadOnly else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard id != Self.ungroupedID, !name.isEmpty,
               let index = groups.firstIndex(where: { $0.id == id }), groups[index].name != name else { return }
@@ -228,6 +286,7 @@ public final class GroupStore: ObservableObject {
     }
 
     public func deleteGroup(id: String) {
+        guard !isReadOnly else { return }
         guard id != Self.ungroupedID,
               let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let pinnedSlots = [Self.ungroupedID: pinnedPositions(in: Self.ungroupedID)]
@@ -247,6 +306,7 @@ public final class GroupStore: ObservableObject {
     }
 
     public func togglePin(id: String) {
+        guard !isReadOnly else { return }
         guard let window = activeWindows[id] else { return }
         let groupID = savedIDByWindowID[id].flatMap(location(of:))?.groupID ?? Self.ungroupedID
         let position = windows(in: groupID).firstIndex(where: { $0.id == id })
@@ -264,6 +324,7 @@ public final class GroupStore: ObservableObject {
             }
         }
         guard let savedID = savedIDByWindowID[id], let (savedGroupID, index) = location(of: savedID) else { return }
+        provisionalIDs.remove(savedID)
         updateSavedWindow(id: savedID, from: window)
         let wasPinned = windowsByGroup[savedGroupID]?[index].pinnedPosition != nil
         windowsByGroup[savedGroupID]?[index].pinnedPosition = wasPinned ? nil : position
@@ -272,6 +333,7 @@ public final class GroupStore: ObservableObject {
 
     public func moveWindow(id: String, to groupID: String, before windowID: String? = nil,
                            visibleOrderByGroup: [String: [String]]? = nil) {
+        guard !isReadOnly else { return }
         guard id != windowID, groups.contains(where: { $0.id == groupID }) else { return }
         // A drop among recently opened windows needs saved IDs for its neighbors, too.
         if visibleOrderByGroup != nil || (groupID == Self.ungroupedID && activeWindows[id] != nil) {
@@ -313,6 +375,7 @@ public final class GroupStore: ObservableObject {
         guard let savedID = savedIDByWindowID[id] else { return }
         let beforeSavedID = windowID.flatMap { savedIDByWindowID[$0] }
         if beforeSavedID == savedID { return }
+        provisionalIDs.remove(savedID)
         if let window = activeWindows[id] { updateSavedWindow(id: savedID, from: window) }
 
         guard let (sourceGroupID, sourceIndex) = location(of: savedID),
@@ -327,6 +390,7 @@ public final class GroupStore: ObservableObject {
     }
 
     public func moveGroup(id: String, before groupID: String?) {
+        guard !isReadOnly else { return }
         guard id != Self.ungroupedID,
               let source = groups.firstIndex(where: { $0.id == id }),
               groupID != Self.ungroupedID, groupID != id else { return }
@@ -362,7 +426,17 @@ public final class GroupStore: ObservableObject {
     }
 
     private func restoreBindings(for windows: [WindowInfo]) {
-        guard Set(windows.map(\.id)) != Set(activeWindows.keys) else { return }
+        let liveIDs = Set(windows.map(\.id))
+        let late = Set(windows.compactMap { window -> String? in
+            guard let old = activeWindows[window.id], old.appID == window.appID,
+                  savedIDByWindowID[window.id].map(provisionalIDs.contains) ?? true else { return nil }
+            let receivedDocument = old.documentURL?.isEmpty != false && window.documentURL?.isEmpty == false
+            let receivedTitle = old.title != window.title
+                && old.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return receivedDocument || receivedTitle ? window.id : nil
+        })
+        guard !late.isEmpty || liveIDs != Set(activeWindows.keys) else { return }
         let liveKeyCounts = Dictionary(grouping: windows.flatMap {
             Self.matchKeys(appID: $0.appID, title: $0.title, documentURL: $0.documentURL)
         }, by: { $0 }).mapValues(\.count)
@@ -377,7 +451,8 @@ public final class GroupStore: ObservableObject {
             }
         }
 
-        let liveIDs = Set(windows.map(\.id))
+        // Reverse once per scan. Rebuilding the dictionary for every match is quadratic at startup.
+        let previousBindings = windowIDBySavedID
         var usedSavedIDs = Set(savedIDByWindowID.filter { liveIDs.contains($0.key) }.values)
         let liveByApp = Dictionary(grouping: windows, by: \.appID)
         let pinnedByApp = Dictionary(grouping: savedByID.values.filter { $0.pinnedPosition != nil },
@@ -386,19 +461,30 @@ public final class GroupStore: ObservableObject {
             guard let window = live.first, let pinned = pinnedByApp[appID], pinned.count == 1,
                   let saved = pinned.first, savedIDByWindowID[window.id] == nil,
                   !usedSavedIDs.contains(saved.id) else { continue }
-            savedIDByWindowID = savedIDByWindowID.filter { $0.value != saved.id }
+            if let previous = previousBindings[saved.id] { savedIDByWindowID.removeValue(forKey: previous) }
             savedIDByWindowID[window.id] = saved.id
             usedSavedIDs.insert(saved.id)
         }
-        for window in windows.reversed() where savedIDByWindowID[window.id] == nil {
+        var replaced = Set<String>()
+        for window in windows.reversed() {
+            if let bound = savedIDByWindowID[window.id] {
+                guard late.contains(window.id), provisionalIDs.contains(bound) else { continue }
+            }
             let groupKey = Self.titleKey(appID: window.appID, title: window.title)
             let key = liveKeyCounts[groupKey, default: 0] > 1 && savedByKey[groupKey]?.count == 1
                 ? groupKey : Self.documentKey(appID: window.appID, documentURL: window.documentURL) ?? groupKey
             guard let candidates = savedByKey[key], candidates.count == 1,
                   let savedID = candidates.first, !usedSavedIDs.contains(savedID) else { continue }
-            savedIDByWindowID = savedIDByWindowID.filter { $0.value != savedID }
+            if let previous = previousBindings[savedID] { savedIDByWindowID.removeValue(forKey: previous) }
+            if let temporary = savedIDByWindowID[window.id], provisionalIDs.remove(temporary) != nil {
+                replaced.insert(temporary)
+            }
             savedIDByWindowID[window.id] = savedID
             usedSavedIDs.insert(savedID)
+        }
+        if !replaced.isEmpty {
+            windowsByGroup[Self.ungroupedID]?.removeAll { replaced.contains($0.id) }
+            scheduleSave()
         }
     }
 
@@ -530,10 +616,38 @@ public final class GroupStore: ObservableObject {
         }
         let retainedIDs = Set(windowsByGroup.values.flatMap { $0.map(\.id) })
         savedIDByWindowID = savedIDByWindowID.filter { retainedIDs.contains($0.value) }
+        provisionalIDs.formIntersection(retainedIDs)
+    }
+
+    /// A read failure protects the original file. A write failure retains the edited layout.
+    @discardableResult
+    public func retryPersistence() -> Bool {
+        switch persistenceErrorOperation {
+        case .read:
+            load()
+            guard !isReadOnly else { return false }
+            let windows = activeWindowOrder.compactMap { activeWindows[$0] }
+            activeWindows = [:]
+            savedIDByWindowID = [:]
+            provisionalIDs = []
+            updateLiveWindows(windows)
+            revision += 1
+        case .write:
+            save()
+        case nil:
+            break
+        }
+        return persistenceErrorOperation == nil
+    }
+
+    private func clearError() {
+        guard persistenceErrorOperation != nil else { return }
+        persistenceError = nil
+        persistenceErrorOperation = nil
+        persistenceErrorDetail = nil
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
             let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: fileURL))
             let ids = state.groups.map(\.id)
@@ -550,8 +664,11 @@ public final class GroupStore: ObservableObject {
             groups = state.groups
             windowsByGroup = state.windowsByGroup
             for id in ids where windowsByGroup[id] == nil { windowsByGroup[id] = [] }
+            clearError()
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // An absent file is a fresh install. Permission failures must stay read-only.
+            clearError()
         } catch {
-            persistenceBlocked = true
             persistenceError = "无法读取分组数据：\(error.localizedDescription)"
             persistenceErrorOperation = .read
             persistenceErrorDetail = error.localizedDescription
@@ -560,7 +677,9 @@ public final class GroupStore: ObservableObject {
     }
 
     private func save() {
-        guard !persistenceBlocked else { return }
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard !isReadOnly else { return }
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -569,9 +688,7 @@ public final class GroupStore: ObservableObject {
             })
             let data = try JSONEncoder().encode(State(groups: groups, windowsByGroup: persistedWindows))
             try data.write(to: fileURL, options: .atomic)
-            persistenceError = nil
-            persistenceErrorOperation = nil
-            persistenceErrorDetail = nil
+            clearError()
         } catch {
             persistenceError = "无法保存分组数据：\(error.localizedDescription)"
             persistenceErrorOperation = .write

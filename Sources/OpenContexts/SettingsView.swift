@@ -43,17 +43,20 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .frame(width: 170)
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    switch page {
-                    case .general: generalSettings
-                    case .views: viewSettings
-                    case .sidebar: sidebarSettings
-                    case .shortcuts: shortcutSettings
+            VStack(spacing: 0) {
+                groupFileWarning
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        switch page {
+                        case .general: generalSettings
+                        case .views: viewSettings
+                        case .sidebar: sidebarSettings
+                        case .shortcuts: shortcutSettings
+                        }
                     }
+                    .padding(30)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .padding(30)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
@@ -197,14 +200,28 @@ struct SettingsView: View {
                     }
                 }
             }
-            if let detail = groupStore.persistenceErrorDetail,
-               let operation = groupStore.persistenceErrorOperation {
-                settingsRow("Groups") {
-                    Text(L10n.format(operation == .read ? "Could not read group data: %@" : "Could not save group data: %@",
+        }
+    }
+
+    @ViewBuilder
+    private var groupFileWarning: some View {
+        if let detail = groupStore.persistenceErrorDetail {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.text(groupStore.isReadOnly ? "Groups are read-only." : "Group changes are unsaved.",
+                                   language: language)).bold()
+                    Text(L10n.format(groupStore.isReadOnly ? "Could not read group data: %@" : "Could not save group data: %@",
                                      detail, language: language))
-                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
                 }
+                Spacer()
+                Button(L10n.text("Retry", language: language)) { _ = groupStore.retryPersistence() }
             }
+            .padding()
+            Divider()
         }
     }
 

@@ -118,11 +118,39 @@ private final class PreviewCoordinator: NSObject {
     private var enumerating = false
     private var capturing: Set<PreviewSource> = []
     private var timer: Timer?
+    private var sleeping = false
+    private var inactiveSession = false
+    private var suspended: Bool { sleeping || inactiveSession }
 
     private override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
                                                name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sessionChanged(_:)),
+                                                            name: name, object: nil)
+        }
+    }
+
+    @objc private func sessionChanged(_ notification: Notification) {
+        switch notification.name {
+        case NSWorkspace.screensDidSleepNotification: sleeping = true
+        case NSWorkspace.screensDidWakeNotification: sleeping = false
+        case NSWorkspace.sessionDidResignActiveNotification: inactiveSession = true
+        case NSWorkspace.sessionDidBecomeActiveNotification: inactiveSession = false
+        default: return
+        }
+        if suspended {
+            timer?.invalidate()
+            timer = nil
+            frames.removeAll()
+            windows.removeAll()
+            catalogExpiry = 0
+            for view in clients.allObjects { view.displayPreview(nil) }
+        } else {
+            start()
+        }
     }
 
     func updateRegistration(_ view: WindowPreviewView) {
@@ -131,12 +159,7 @@ private final class PreviewCoordinator: NSObject {
             view.displayPreview(nil)
         } else {
             clients.add(view)
-            // The switcher rebuilds rows on every keyboard selection.
-            if let cached = view.key.flatMap({ frames[$0]?.image }), CGPreflightScreenCaptureAccess() {
-                view.displayPreview(cached)
-            } else {
-                view.displayPreview(nil)
-            }
+            // Apply cached images in one pass after layout, with a single access check.
             start()
         }
     }
@@ -154,10 +177,15 @@ private final class PreviewCoordinator: NSObject {
     }
 
     private func start() {
-        guard timer == nil else { return }
+        guard !suspended else { return }
+        if let timer {
+            if timer.fireDate.timeIntervalSinceNow > 0.08 { timer.fireDate = Date() }
+            return
+        }
         let timer = Timer(timeInterval: 0.08, target: self, selector: #selector(tick(_:)),
                           userInfo: nil, repeats: true)
         timer.fireDate = Date()
+        timer.tolerance = 0.01
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -167,7 +195,6 @@ private final class PreviewCoordinator: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         let allowed = !views.isEmpty && CGPreflightScreenCaptureAccess()
         var visible = Set<PreviewKey>()
-        let attached = Set(views.compactMap(\.key))
         for view in views {
             guard allowed, let key = view.visibleKey else {
                 view.displayPreview(nil)
@@ -199,19 +226,32 @@ private final class PreviewCoordinator: NSObject {
         }
 
         // Bound retained images for long lists without discarding visible snapshots.
-        let panels = Set(visible.map(\.panel))
-        let inactive = frames.filter { !visible.contains($0.key) }
-            .sorted { $0.value.lastVisible > $1.value.lastVisible }
-        for (index, entry) in inactive.enumerated() where index >= 64
-            || !panels.contains(entry.key.panel) || !attached.contains(entry.key) {
-            frames.removeValue(forKey: entry.key)
+        if frames.count > visible.count {
+            let attached = Set(views.compactMap(\.key))
+            let panels = Set(visible.map(\.panel))
+            let inactive = frames.filter { !visible.contains($0.key) }
+            let ordered = inactive.count > 64
+                ? inactive.sorted { $0.value.lastVisible > $1.value.lastVisible }
+                : Array(inactive)
+            for (index, entry) in ordered.enumerated() where index >= 64
+                || !panels.contains(entry.key.panel) || !attached.contains(entry.key) {
+                frames.removeValue(forKey: entry.key)
+            }
         }
-        let due = visible.filter { key in
-            guard !capturing.contains(key.source), let frame = frames[key] else { return false }
-            return (key.live || frame.image == nil) && now >= frame.nextAttempt
+        // Sleep until a visible client can use another frame. A new reveal wakes the timer.
+        var nextDelay: TimeInterval = 0.2
+        var due = [PreviewSource: [PreviewKey: Frame]]()
+        for key in visible {
+            guard !capturing.contains(key.source), let frame = frames[key],
+                  key.live || frame.image == nil else { continue }
+            if frame.nextAttempt > now {
+                nextDelay = min(nextDelay, frame.nextAttempt - now)
+            } else {
+                due[key.source, default: [:]][key] = frame
+            }
         }
-        if due.isEmpty && !visible.contains(where: { $0.live }) {
-            timer.fireDate = Date(timeIntervalSinceNow: 0.20)
+        if due.isEmpty && capturing.isEmpty && nextDelay > 0.08 {
+            timer.fireDate = Date(timeIntervalSinceNow: nextDelay)
         }
         guard !due.isEmpty, !enumerating, capturing.count < 2 else { return }
         if now >= catalogExpiry {
@@ -221,18 +261,17 @@ private final class PreviewCoordinator: NSObject {
         }
 
         // Oldest first keeps every visible row moving when many windows compete for two slots.
-        let ordered = due.sorted { (frames[$0]?.lastAttempt ?? 0) < (frames[$1]?.lastAttempt ?? 0) }
-        for key in ordered {
+        let ordered = due.map { (source: $0.key, requests: $0.value,
+                                 last: $0.value.values.map(\.lastAttempt).min() ?? 0) }
+            .sorted { $0.last < $1.last }
+        for (source, requests, _) in ordered {
             if capturing.count >= 2 { break }
-            let source = key.source
-            guard !capturing.contains(source) else { continue }
             guard let target = windows[source.number], target.owningApplication?.processID == source.pid,
                   target.frame.width.isFinite, target.frame.height.isFinite,
                   target.frame.width >= 1, target.frame.height >= 1 else {
-                frames[key]?.complete(nil, started: now)
+                for frame in requests.values { frame.complete(nil, started: now) }
                 continue
             }
-            let requests = frames.filter { due.contains($0.key) && $0.key.source == source }
             capturing.insert(source)
             Task { await capture(target, source: source, requests: requests) }
         }
@@ -240,11 +279,11 @@ private final class PreviewCoordinator: NSObject {
 
     private func refreshWindows() async {
         defer { enumerating = false }
-        guard clients.allObjects.contains(where: { $0.visibleKey != nil }),
+        guard !suspended, clients.allObjects.contains(where: { $0.visibleKey != nil }),
               CGPreflightScreenCaptureAccess() else { return }
         let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         windows.removeAll()
-        guard clients.allObjects.contains(where: { $0.visibleKey != nil }),
+        guard !suspended, clients.allObjects.contains(where: { $0.visibleKey != nil }),
               CGPreflightScreenCaptureAccess() else { return }
         for target in content?.windows ?? [] where target.isOnScreen {
             windows[target.windowID] = target
@@ -262,7 +301,7 @@ private final class PreviewCoordinator: NSObject {
                 return (view, frame)
             }
         }
-        guard !currentClients().isEmpty, CGPreflightScreenCaptureAccess() else { return }
+        guard !suspended, !currentClients().isEmpty, CGPreflightScreenCaptureAccess() else { return }
         let size = target.frame.size
         let scale = min(260 / size.width, 160 / size.height)
         let config = SCStreamConfiguration()

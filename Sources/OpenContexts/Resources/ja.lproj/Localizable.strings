@@ -128,3 +128,7 @@
 "Screen Recording" = "画面収録";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "プレビューを表示するには画面収録を許可してください。許可するまではアプリのアイコンが表示されます。";
 "Request access" = "アクセスをリクエスト";
+"Groups are read-only." = "グループは読み取り専用です。";
+"Group changes are unsaved." = "グループの変更が保存されていません。";
+"View Fork Builds…" = "このフォークのビルドを表示…";
+"Choose a key other than Shift, Return, Enter or a window navigation key." = "Shift、Return、Enter、ウインドウの移動キー以外のキーを選択してください。";

@@ -6,6 +6,7 @@ import QuartzCore
 final class SidebarPanel: NSPanel, NSMenuDelegate {
     typealias WindowMove = (_ id: String, _ groupID: String, _ beforeWindowID: String?,
                             _ visibleOrderByGroup: [String: [String]]) -> Void
+    typealias CloseProbe = (String, @escaping (Bool) -> Void) -> Void
     typealias GroupMove = (_ id: String, _ beforeGroupID: String?) -> Void
 
     private var sidebarWidth = CGFloat(AppSettings.defaultSidebarWidth)
@@ -20,7 +21,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private let stack = SidebarStackView()
     private let onReopen: (RunningApp) -> Void
     private let onActivate: (String) -> Void
-    private let canCloseWindow: (String) -> Bool
+    private let canCloseWindow: CloseProbe
     private let onCloseWindow: (String) -> Void
     private let windowPinPosition: (String) -> Int?
     private let onTogglePin: (String) -> Void
@@ -95,7 +96,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     init(screen: NSScreen, onActivate: @escaping (String) -> Void,
          onReopen: @escaping (RunningApp) -> Void,
-         canCloseWindow: @escaping (String) -> Bool, onCloseWindow: @escaping (String) -> Void,
+         canCloseWindow: @escaping CloseProbe, onCloseWindow: @escaping (String) -> Void,
          windowPinPosition: @escaping (String) -> Int?,
          onTogglePin: @escaping (String) -> Void,
          onMoveWindow: @escaping WindowMove, onMoveGroup: @escaping GroupMove,
@@ -422,8 +423,13 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                action: #selector(closeMenuWindow(_:)), keyEquivalent: "")
         close.target = self
         close.representedObject = target.id
-        close.isEnabled = canCloseWindow(target.id)
+        close.isEnabled = false
         menu.addItem(close)
+        canCloseWindow(target.id) { [weak close] enabled in
+            // A rebuilt menu owns new items. Ignore late answers for discarded ones.
+            guard let close, close.menu != nil else { return }
+            close.isEnabled = enabled
+        }
         menu.addItem(.separator())
         let windows = renderedGroups.flatMap { renderedWindows[$0.id, default: []] }
             .filter { $0.processID == processID }
@@ -453,7 +459,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     @objc private func closeMenuWindow(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String,
               renderedWindows.values.joined().contains(where: { $0.id == id }),
-              canCloseWindow(id) else { return }
+              sender.isEnabled else { return }
         onCloseWindow(id)
     }
 
@@ -1022,7 +1028,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         return !rows.isEmpty && rows.allSatisfy(\.smokeHeightIsValid)
     }
 
-    func smokeWindowMenusAreValid(windowIDs: [String]) -> Bool {
+    func smokeWindowMenusAreValid(windowIDs: [String], disabledID: String? = nil) -> Bool {
         let rows = windowRows
         return rows.count == windowIDs.count && rows.allSatisfy { row in
             guard let menu = row.menu, row.subviews.allSatisfy({ $0.menu === menu }) else { return false }
@@ -1034,7 +1040,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 && menu.items[1].title == L10n.text("Close Window", language: language)
                 && menu.items[1].action == #selector(closeMenuWindow(_:))
                 && menu.items[1].representedObject as? String == menu.title
-                && menu.items[1].isEnabled == canCloseWindow(menu.title)
+                && menu.items[1].isEnabled == (menu.title != disabledID)
                 && Array(menu.items.dropFirst(3).prefix(windowIDs.count))
                     .compactMap { $0.representedObject as? String } == windowIDs
                 && menu.items.suffix(2).map(\.title) == [L10n.text("Hide App", language: language),
@@ -1042,13 +1048,16 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
     }
 
-    func smokeCloseMenuWindow(_ id: String) {
+    @discardableResult
+    func smokeCloseMenuWindow(_ id: String) -> NSMenuItem? {
         guard let menu = sidebarRows.first(where: {
             if case .window(let rowID, _) = $0.style { return rowID == id }
             return false
-        })?.menu else { return }
+        })?.menu else { return nil }
         menuNeedsUpdate(menu)
-        closeMenuWindow(menu.items[1])
+        let item = menu.items[1]
+        closeMenuWindow(item)
+        return item
     }
 
     func smokeContextMenuKeepsExpanded(group: Bool) -> Bool {

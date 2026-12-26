@@ -24,7 +24,7 @@ final class WindowService: ObservableObject {
         func windowShouldClose(_ sender: NSWindow) -> Bool { false }
     }
 
-    private final class ActivationRequest: @unchecked Sendable {
+    private final class WindowRequest: @unchecked Sendable {
         private let lock = NSLock()
         private var cancelled = false
         var isCancelled: Bool { lock.withLock { cancelled } }
@@ -36,6 +36,14 @@ final class WindowService: ObservableObject {
         let element: AXUIElement
         var info: WindowInfo
         var windowID: CGWindowID? = nil
+    }
+
+    // AX may return a new reference to the same window on every read.
+    private struct ElementKey: Hashable {
+        let element: AXUIElement
+        init(_ element: AXUIElement) { self.element = element }
+        static func == (lhs: Self, rhs: Self) -> Bool { CFEqual(lhs.element, rhs.element) }
+        func hash(into hasher: inout Hasher) { hasher.combine(CFHash(element)) }
     }
 
     private struct ApplicationSnapshot: Sendable {
@@ -72,9 +80,9 @@ final class WindowService: ObservableObject {
     private var localWindows: [String: WeakWindow] = [:]
     private var externalFocusedID: String?
     private var timer: Timer?
-    private var scanInFlight = false
+    private var pendingScan: WindowRequest?
     private var activationTask: Task<Void, Never>?
-    private var activationRequest: ActivationRequest?
+    private var activationRequest: WindowRequest?
     private var includeAllSpaces = false
     private var discoveries: [pid_t: WindowSpaces.DiscoveryState] = [:]
     private var discoveryPass = 0
@@ -82,6 +90,10 @@ final class WindowService: ObservableObject {
     private var lastBadgeScanAt = -Double.infinity
     private var badgeState = DockBadgeState()
     private let scanQueue = DispatchQueue(label: "OpenContexts.WindowScan", qos: .userInitiated)
+    // A slow app in the inventory or a menu probe must not queue ahead of an explicit switch.
+    private let activationQueue = DispatchQueue(label: "OpenContexts.WindowActivation", qos: .userInteractive)
+    private let closeQueue = DispatchQueue(label: "OpenContexts.WindowClose", qos: .userInitiated)
+    private var closeProbes: [String: [(Bool) -> Void]] = [:]
 
     private static let historyKey = "hiddenWindowHistory"
     private var hiddenHistory = HiddenWindowHistory()
@@ -106,24 +118,29 @@ final class WindowService: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        refresh()
-
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        refresh()
+    }
+
+    private func invalidateScan() {
+        pendingScan?.cancel()
+        pendingScan = nil
+        lastBadgeScanAt = -.infinity
     }
 
     func stop() {
+        invalidateScan()
         cancelActivation()
         timer?.invalidate()
         timer = nil
     }
 
-    func refresh() {
-        guard updateTrust() else { return }
-        guard !scanInFlight else { return }
+    private func refresh() {
+        guard timer != nil, updateTrust(), pendingScan == nil else { return }
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -152,19 +169,31 @@ final class WindowService: ObservableObject {
         let discoveryState = discoveries
         let pass = discoveryPass
         discoveryPass &+= 1
-        scanInFlight = true
+        let request = WindowRequest()
+        pendingScan = request
         scanQueue.async { [weak self] in
+            guard !request.isCancelled else { return }
             let result = Self.scan(applications: applications, previous: previous,
                                    frontmostPID: frontmostPID,
                                    badgeReads: scanBadges ? dockPID.flatMap(Self.scanDockBadges) : nil,
-                                   allSpaces: allSpaces, discoveries: discoveryState, discoveryPass: pass)
-            Task { @MainActor [weak self] in self?.apply(result) }
+                                   allSpaces: allSpaces, discoveries: discoveryState, discoveryPass: pass,
+                                   request: request)
+            Task { @MainActor [weak self] in self?.complete(result, for: request) }
         }
+    }
+
+    private func complete(_ result: ScanResult, for request: WindowRequest) {
+        // A stopped service or a newer preference change can supersede a scan in flight.
+        guard pendingScan === request else { return }
+        pendingScan = nil
+        apply(result)
     }
 
     func setIncludeAllSpaces(_ enabled: Bool) {
         guard includeAllSpaces != enabled else { return }
         includeAllSpaces = enabled
+        invalidateScan()
+        if !enabled { discoveries.removeAll() }
         refresh()
     }
 
@@ -173,6 +202,8 @@ final class WindowService: ObservableObject {
         let trusted = AXIsProcessTrusted()
         if hasAccessibility != trusted { hasAccessibility = trusted }
         guard !trusted else { return true }
+        invalidateScan()
+        cancelActivation()
         if hasCompletedInitialScan { hasCompletedInitialScan = false }
         tracked = []
         if !windowlessApps.isEmpty { windowlessApps = [] }
@@ -185,21 +216,15 @@ final class WindowService: ObservableObject {
     }
 
     private func apply(_ result: ScanResult) {
-        scanInFlight = false
         guard updateTrust() else { return }
 
-        let discoveredIDs = Set(result.windows.map(\.id))
-        var orderedIDs = tracked.map(\.id).filter(discoveredIDs.contains)
-        orderedIDs.append(contentsOf: result.windows.map(\.id).filter { !orderedIDs.contains($0) })
+        let orderedIDs = Self.mergeOrder(previous: tracked.map(\.id), incoming: result.windows.map(\.id),
+                                         focused: result.focusedID)
 
         if windowlessApps != result.windowlessApps { windowlessApps = result.windowlessApps }
         externalFocusedID = result.focusedID
         discoveries = result.discoveries
         spaceSnapshot = result.spaceSnapshot
-        if let externalFocusedID, let index = orderedIDs.firstIndex(of: externalFocusedID), index != 0 {
-            orderedIDs.remove(at: index)
-            orderedIDs.insert(externalFocusedID, at: 0)
-        }
 
         let byID = Dictionary(uniqueKeysWithValues: result.windows.map { ($0.id, $0) })
         tracked = orderedIDs.compactMap { byID[$0] }
@@ -236,7 +261,7 @@ final class WindowService: ObservableObject {
         }
         guard hasAccessibility, let window = tracked.first(where: { $0.id == id }) else { return }
         let knownWindowIDs = Set(tracked.compactMap(\.windowID))
-        let request = ActivationRequest()
+        let request = WindowRequest()
         activationRequest = request
         activationTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -263,28 +288,39 @@ final class WindowService: ObservableObject {
             // Space transitions can restore their previous front app after the initial activation.
             if window.info.space?.isCurrent == false, let windowID = window.windowID {
                 let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+                var stableSamples = 0
                 for _ in 0..<15 {
                     do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                     guard !Task.isCancelled, !application.isTerminated else { return }
                     guard ProcessInfo.processInfo.systemUptime < deadline else { break }
                     let outcome: (current: Bool, focused: Bool) = await withCheckedContinuation { continuation in
-                        self.scanQueue.async {
-                            let current = WindowSpaces.query()?.space(for: windowID)?.isCurrent == true
+                        self.activationQueue.async {
+                            guard !request.isCancelled,
+                                  WindowSpaces.query(includeOwners: false)?.space(for: windowID)?.isCurrent == true else {
+                                continuation.resume(returning: (false, false))
+                                return
+                            }
                             let app = AXUIElementCreateApplication(window.info.processID)
                             AXUIElementSetMessagingTimeout(app, 0.2)
                             let focused: AXUIElement? = Self.attribute(kAXFocusedWindowAttribute, of: app)
                             let surfaces = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-                            let topWindowID = surfaces.compactMap {
+                            let topWindowID = surfaces.lazy.compactMap {
                                 ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value
                             }.first(where: knownWindowIDs.contains)
-                            continuation.resume(returning: (current, focused.flatMap(WindowSpaces.windowID) == windowID && topWindowID == windowID))
+                            continuation.resume(returning: (true, focused.flatMap(WindowSpaces.windowID) == windowID && topWindowID == windowID))
                         }
                     }
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, !request.isCancelled, !application.isTerminated else { return }
                     guard ProcessInfo.processInfo.systemUptime < deadline else { break }
                     let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    if outcome.current && frontPID == window.info.processID && outcome.focused {
+                        // Leave enough time for the delayed Space restoration, then stop polling.
+                        stableSamples += 1
+                        if stableSamples >= 5 { break }
+                        continue
+                    }
+                    stableSamples = 0
                     guard outcome.current else { continue }
-                    if frontPID == window.info.processID && outcome.focused { continue }
                     application.activate(options: [.activateIgnoringOtherApps])
                     await self.raise(window, request: request)
                 }
@@ -298,10 +334,10 @@ final class WindowService: ObservableObject {
         activationTask?.cancel()
     }
 
-    private func raise(_ window: TrackedWindow, request: ActivationRequest) async {
+    private func raise(_ window: TrackedWindow, request: WindowRequest) async {
         let logger = logger
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            scanQueue.async {
+            activationQueue.async {
                 defer { continuation.resume() }
                 guard !request.isCancelled else { return }
                 let app = AXUIElementCreateApplication(window.info.processID)
@@ -324,23 +360,43 @@ final class WindowService: ObservableObject {
         }
     }
 
-    func canClose(_ id: String) -> Bool {
+    func canClose(_ id: String, completion: @escaping (Bool) -> Void) {
         if let window = localWindows[id]?.value {
-            return window.standardWindowButton(.closeButton)?.isEnabled == true
+            completion(window.standardWindowButton(.closeButton)?.isEnabled == true)
+            return
         }
-        guard hasAccessibility, let window = tracked.first(where: { $0.id == id }) else { return false }
-        return Self.closeButton(of: window.element) != nil
+        guard hasAccessibility, let window = tracked.first(where: { $0.id == id }) else {
+            completion(false)
+            return
+        }
+        // Coalesce repeated menu validation. Only query windows with an open menu.
+        if closeProbes[id] != nil {
+            closeProbes[id]?.append(completion)
+            return
+        }
+        closeProbes[id] = [completion]
+        closeQueue.async { [weak self] in
+            let enabled = Self.closeButton(of: window.element) != nil
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let valid = enabled && self.hasAccessibility && self.tracked.contains { $0.id == id }
+                    self.closeProbes.removeValue(forKey: id)?.forEach { $0(valid) }
+                }
+            }
+        }
     }
 
     func close(_ id: String) {
-        guard canClose(id) else { return }
         if let window = localWindows[id]?.value {
+            guard window.standardWindowButton(.closeButton)?.isEnabled == true else { return }
             window.performClose(nil)
             publishWindows()
             return
         }
-        guard let window = tracked.first(where: { $0.id == id }) else { return }
-        scanQueue.async { [weak self] in
+        guard hasAccessibility, let window = tracked.first(where: { $0.id == id }) else { return }
+        closeQueue.async { [weak self] in
+            // Never act on the old menu probe. Revalidate the exact target immediately before pressing.
             guard let button = Self.closeButton(of: window.element) else { return }
             let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
             if result != .success {
@@ -416,14 +472,19 @@ final class WindowService: ObservableObject {
             window.orderFront(nil)
             service.registerLocalWindow(window, id: "close-\(index)")
         }
-        guard windows.allSatisfy(\.isVisible), service.canClose("close-0"),
-              !service.canClose("missing") else { return false }
+        var closeEnabled: Bool?
+        service.canClose("close-0") { closeEnabled = $0 }
+        guard windows.allSatisfy(\.isVisible), closeEnabled == true else { return false }
+        service.canClose("missing") { closeEnabled = $0 }
+        guard closeEnabled == false else { return false }
         service.close("missing")
         service.close("close-0")
         guard !windows[0].isVisible, windows[1].isVisible else { return false }
         windows[1].standardWindowButton(.closeButton)?.isEnabled = false
         service.close("close-1")
-        guard !service.canClose("close-1"), windows[1].isVisible else { return false }
+        closeEnabled = nil
+        service.canClose("close-1") { closeEnabled = $0 }
+        guard closeEnabled == false, windows[1].isVisible else { return false }
         windows[1].standardWindowButton(.closeButton)?.isEnabled = true
         let delegate = ClosingCheckDelegate()
         windows[1].delegate = delegate
@@ -466,6 +527,7 @@ final class WindowService: ObservableObject {
 
     static func focusSelfCheck() -> Bool {
         _ = NSApplication.shared
+        guard inventorySelfCheck() else { return false }
         let service = WindowService()
         service.tracked = [TrackedWindow(id: "A", element: AXUIElementCreateApplication(0),
                                         info: WindowInfo(id: "A", appID: "check", appName: "Check",
@@ -479,6 +541,49 @@ final class WindowService: ObservableObject {
             guard service.focusedWindowID == focus, service.windows.map(\.id) == ["A"] else { return false }
         }
         return updates == [nil, "A", nil, "A"]
+    }
+
+    private static func inventorySelfCheck() -> Bool {
+        let service = WindowService()
+        let old = WindowRequest()
+        let active = WindowRequest()
+        let empty = ScanResult(windows: [], focusedID: nil, fullscreenScreenIDs: [], activeAppIDs: [], badgeReads: nil)
+        service.pendingScan = old
+        service.setIncludeAllSpaces(true)
+        guard old.isCancelled, service.pendingScan == nil else { return false }
+        service.pendingScan = active
+        service.complete(empty, for: old)
+        guard service.pendingScan === active else { return false }
+        service.stop()
+        guard active.isCancelled, service.pendingScan == nil else { return false }
+
+        let first = CGRect(x: 0, y: 0, width: 100, height: 200)
+        let second = CGRect(x: 1920, y: 0, width: 600, height: 500)
+        let surfaces = [Surface(id: 1, frame: first), Surface(id: 2, frame: second)]
+        guard preferredFrame(in: surfaces, focused: 2) == second,
+              preferredFrame(in: surfaces, focused: 3) == first else { return false }
+
+        // Check the linear merge against the former reference algorithm, including disappeared IDs.
+        let previous = (0..<200).map { "window-\($0)" }
+        let incoming = (10..<210).reversed().map { "window-\($0)" }
+        func measure(_ merge: (String) -> [String]) -> ([[String]], Double) {
+            let start = ProcessInfo.processInfo.systemUptime
+            let results = incoming.prefix(50).map(merge)
+            return (results, (ProcessInfo.processInfo.systemUptime - start) * 1_000)
+        }
+        let reference = measure { focused in
+            let valid = Set(incoming)
+            var order = previous.filter(valid.contains)
+            order += incoming.filter { !order.contains($0) }
+            if let index = order.firstIndex(of: focused) {
+                order.remove(at: index)
+                order.insert(focused, at: 0)
+            }
+            return order
+        }
+        let updated = measure { mergeOrder(previous: previous, incoming: incoming, focused: $0) }
+        print("Window order (50 merges of 200 windows, ms) reference=\(reference.1) indexed=\(updated.1)")
+        return reference.0 == updated.0
     }
 
     static func spacesSelfCheck() -> Bool {
@@ -578,7 +683,7 @@ final class WindowService: ObservableObject {
             guard before.flatMap(WindowSpaces.windowID) == newer.windowID,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == newer.info.processID else { return false }
             let gate = DispatchSemaphore(value: 0)
-            service.scanQueue.async { gate.wait() }
+            service.activationQueue.async { gate.wait() }
             service.activate(target.id)
             try? await Task.sleep(for: .milliseconds(50))
             service.cancelActivation()
@@ -606,6 +711,19 @@ final class WindowService: ObservableObject {
         return (!simulateRestoration || restorationObserved) && front == target.info.processID && focusedID == target.windowID && frontWindowPID == target.info.processID && current
     }
 
+    // Preserve MRU order among surviving windows, then append newcomers in scan order.
+    private static func mergeOrder(previous: [String], incoming: [String], focused: String?) -> [String] {
+        var remaining = Set(incoming)
+        var order: [String] = []
+        order.reserveCapacity(incoming.count)
+        if let focused, remaining.remove(focused) != nil { order.append(focused) }
+        for id in previous where remaining.remove(id) != nil { order.append(id) }
+        if !remaining.isEmpty {
+            for id in incoming where remaining.remove(id) != nil { order.append(id) }
+        }
+        return order
+    }
+
     private func publishWindows() {
         localWindows = localWindows.filter { $0.value.value != nil }
         let localInfos = localWindows.compactMap { id, reference -> WindowInfo? in
@@ -620,17 +738,12 @@ final class WindowService: ObservableObject {
         }
         let allInfos = tracked.map(\.info) + localInfos
         let byID = Dictionary(uniqueKeysWithValues: allInfos.map { ($0.id, $0) })
-        var orderedIDs = windows.map(\.id).filter { byID[$0] != nil }
-        orderedIDs.append(contentsOf: allInfos.map(\.id).filter { !orderedIDs.contains($0) })
         let localFocusedID = NSApp.isActive
             ? localWindows.first { $0.value.value?.isKeyWindow == true }?.key
             : nil
         let focusedID = localFocusedID ?? externalFocusedID
         if focusedWindowID != focusedID { focusedWindowID = focusedID }
-        if let focusedID, let index = orderedIDs.firstIndex(of: focusedID), index != 0 {
-            orderedIDs.remove(at: index)
-            orderedIDs.insert(focusedID, at: 0)
-        }
+        let orderedIDs = Self.mergeOrder(previous: windows.map(\.id), incoming: allInfos.map(\.id), focused: focusedID)
         let published = orderedIDs.compactMap { byID[$0] }
         if windows != published { windows = published }
     }
@@ -640,14 +753,16 @@ final class WindowService: ObservableObject {
         previous: [TrackedWindow],
         frontmostPID: pid_t?,
         badgeReads: [String: DockBadgeRead]?,
-        allSpaces: Bool = false, discoveries: [pid_t: WindowSpaces.DiscoveryState] = [:], discoveryPass: Int = 0
+        allSpaces: Bool = false, discoveries: [pid_t: WindowSpaces.DiscoveryState] = [:], discoveryPass: Int = 0,
+        request: WindowRequest? = nil
     ) -> ScanResult {
         var discovered: [TrackedWindow] = []
         var scannedApps: [RunningApp] = []
         var focusedElement: AXUIElement?
-        var usedIDs: Set<String> = []
+        let previousByPID = Dictionary(grouping: previous, by: { $0.info.processID })
+        let activePIDs = Set(applications.map(\.processID))
         let topology = WindowSpaces.query()
-        var discoveryState = discoveries.filter { pid, _ in applications.contains { $0.processID == pid } }
+        var discoveryState = discoveries.filter { pid, _ in activePIDs.contains(pid) }
         for pid in Array(discoveryState.keys) {
             guard var state = discoveryState[pid] else { continue }
             state.windows = state.windows.filter { id, _ in topology?.owners[id] == pid }
@@ -666,6 +781,8 @@ final class WindowService: ObservableObject {
         let discoveryPID = allSpaces && !pendingPIDs.isEmpty ? pendingPIDs[discoveryPass % pendingPIDs.count] : nil
 
         for application in applications {
+            if request?.isCancelled == true { break }
+            let previousWindows = previousByPID[application.processID] ?? []
             let appElement = AXUIElementCreateApplication(application.processID)
             AXUIElementSetMessagingTimeout(appElement, 0.2)
             let appWindowsRead: AttributeRead<[AXUIElement]> = readAttribute(kAXWindowsAttribute, of: appElement)
@@ -678,26 +795,19 @@ final class WindowService: ObservableObject {
             case .failure(.invalidUIElement):
                 appWindows = []
             case .noValue, .failure:
-                discovered.append(contentsOf: previous.filter { $0.info.processID == application.processID }.map {
+                discovered.append(contentsOf: previousWindows.map {
                     var cached = $0
                     cached.info.space = topology?.space(for: cached.windowID) ?? cached.info.space
                     return cached
                 })
-                usedIDs.formUnion(previous.lazy.filter { $0.info.processID == application.processID }.map(\.id))
                 continue
             }
-            if application.processID == frontmostPID {
-                focusedElement = attribute(kAXFocusedWindowAttribute, of: appElement)
-            }
-
-            for key in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-                if let window: AXUIElement = attribute(key, of: appElement),
-                   !appWindows.contains(where: { CFEqual($0, window) }) { appWindows.append(window) }
-            }
-            for window in previous where window.info.processID == application.processID {
-                guard let id = window.windowID,
-                      topology?.membership[id] != nil,
-                      !appWindows.contains(where: { CFEqual($0, window.element) }) else { continue }
+            let focused: AXUIElement? = attribute(kAXFocusedWindowAttribute, of: appElement)
+            if application.processID == frontmostPID { focusedElement = focused }
+            if let focused { appWindows.append(focused) }
+            if let main: AXUIElement = attribute(kAXMainWindowAttribute, of: appElement) { appWindows.append(main) }
+            for window in previousWindows {
+                guard let id = window.windowID, topology?.membership[id] != nil else { continue }
                 appWindows.append(window.element)
             }
             if application.processID == discoveryPID, let topology {
@@ -710,16 +820,16 @@ final class WindowService: ObservableObject {
                 _ = WindowSpaces.discoverWindows(pid: application.processID, targets: targets, state: &state)
                 discoveryState[application.processID] = state
             }
-            for element in discoveryState[application.processID]?.windows.values ?? Dictionary<CGWindowID, AXUIElement>().values {
-                if !appWindows.contains(where: { CFEqual($0, element) }) { appWindows.append(element) }
-            }
+            if let state = discoveryState[application.processID] { appWindows.append(contentsOf: state.windows.values) }
 
+            let known = Dictionary(uniqueKeysWithValues: previousWindows.map { (ElementKey($0.element), $0) })
+            var seen: Set<ElementKey> = []
             for element in appWindows {
+                if request?.isCancelled == true { break }
+                let key = ElementKey(element)
+                guard seen.insert(key).inserted else { continue }
                 AXUIElementSetMessagingTimeout(element, 0.2)
-                guard !discovered.contains(where: { CFEqual($0.element, element) }) else { continue }
-
-                // ponytail: linear identity matching is simpler and fast for desktop-sized window lists.
-                let existing = previous.first { !usedIDs.contains($0.id) && CFEqual($0.element, element) }
+                let existing = known[key]
                 let roleState: WindowCandidateState
                 let roleRead: AttributeRead<String> = readAttribute(kAXRoleAttribute, of: element)
                 switch roleRead {
@@ -829,7 +939,6 @@ final class WindowService: ObservableObject {
 
                 let id = existing?.id ?? UUID().uuidString
                 if windowID == nil { windowID = WindowSpaces.windowID(of: element) }
-                usedIDs.insert(id)
                 discovered.append(TrackedWindow(
                     id: id,
                     element: element,
@@ -854,7 +963,7 @@ final class WindowService: ObservableObject {
         return ScanResult(
             windows: discovered,
             focusedID: focusedID,
-            fullscreenScreenIDs: fullscreenDisplays(in: discovered),
+            fullscreenScreenIDs: request?.isCancelled == true ? [] : fullscreenDisplays(in: discovered),
             activeAppIDs: Set(applications.map(\.appID)),
             badgeReads: badgeReads,
             windowlessApps: RunningApp.withoutWindows(scannedApps, windows: discovered.map(\.info),
@@ -957,6 +1066,8 @@ final class WindowService: ObservableObject {
 
     nonisolated private static func fullscreenDisplays(in windows: [TrackedWindow],
         isFullscreen: (AXUIElement) -> Bool = { boolAttribute("AXFullScreen", of: $0) }) -> Set<UInt32> {
+        let fullscreen = windows.filter { $0.info.isOnCurrentSpace && isFullscreen($0.element) }
+        guard !fullscreen.isEmpty else { return [] }
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success else { return [] }
         var displays = Array(repeating: CGDirectDisplayID(), count: Int(count))
@@ -964,10 +1075,10 @@ final class WindowService: ObservableObject {
 
         let visibleFrames = onScreenWindowFrames()
         var result: Set<UInt32> = []
-        for window in windows where window.info.isOnCurrentSpace && isFullscreen(window.element) {
+        for window in fullscreen {
             guard let frame = frame(of: window.element),
                   visibleFrames[window.info.processID]?.contains(where: {
-                      $0.intersection(frame).area >= frame.area * 0.9
+                      $0.frame.intersection(frame).area >= frame.area * 0.9
                   }) == true else { continue }
             if let display = displays.max(by: {
                 CGDisplayBounds($0).intersection(frame).area < CGDisplayBounds($1).intersection(frame).area
@@ -981,18 +1092,31 @@ final class WindowService: ObservableObject {
     /// Reads from the window server only, so a hung app cannot delay the switcher.
     func frontmostWindowFrame() -> CGRect? {
         guard let processID = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        return Self.onScreenWindowFrames()[processID]?.first { $0.width >= 50 && $0.height >= 50 }
+        let preferred = tracked.first { $0.id == externalFocusedID && $0.info.processID == processID }?.windowID
+        let frames = Self.onScreenWindowFrames(only: processID)[processID] ?? []
+        return Self.preferredFrame(in: frames, focused: preferred)
     }
 
-    nonisolated private static func onScreenWindowFrames() -> [pid_t: [CGRect]] {
+    private struct Surface {
+        let id: CGWindowID?
+        let frame: CGRect
+    }
+
+    private static func preferredFrame(in frames: [Surface], focused: CGWindowID?) -> CGRect? {
+        if let focused, let match = frames.first(where: { $0.id == focused }) { return match.frame }
+        return frames.first { $0.frame.width >= 50 && $0.frame.height >= 50 }?.frame
+    }
+
+    nonisolated private static func onScreenWindowFrames(only pid: pid_t? = nil) -> [pid_t: [Surface]] {
         guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return [:] }
-        var result: [pid_t: [CGRect]] = [:]
+        var result: [pid_t: [Surface]] = [:]
         for window in raw where (window[kCGWindowLayer as String] as? Int) == 0 {
-            guard let owner = window[kCGWindowOwnerPID as String] as? pid_t,
+            guard let owner = window[kCGWindowOwnerPID as String] as? pid_t, pid == nil || pid == owner,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
-            result[owner, default: []].append(frame)
+            let number = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+            result[owner, default: []].append(Surface(id: number, frame: frame))
         }
         return result
     }
