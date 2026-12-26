@@ -67,7 +67,7 @@ The window switcher defaults to most recently used order. You can continue selec
 | Switcher display | Choose in Settings → General whether the window switcher appears on all displays, only on the primary display, or on the display with the focused window. All displays is the default |
 | Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Switchrail again from Applications or Spotlight to show Settings |
 | Open at login | Turn on Settings → General → Open at login to start Switchrail when you log in. If macOS asks for approval, allow it in System Settings → General → Login Items |
-| Sidebar shortcut | Press `⌃⌘B` to keep the sidebar open on the screen under the pointer, even when set to Off; move the pointer into the sidebar and away, press again, or press `Esc` to return to its visibility setting. Customize or disable it in Settings → Shortcuts |
+| Sidebar shortcut | Press `⌃⌘B` to focus the sidebar on the display under the pointer. Press `?` for commands or `Esc` to leave. Change the shortcut in Settings → Shortcuts. |
 | Window search | Search by app name or window title: hold the switcher modifier, type, then release to switch; matches are highlighted in yellow |
 | Search shortcut | Enable it in Settings → General, then press `⌥Space` to open the switcher ready for typing, filter by name, and press Return to switch. No key needs to be held. Change the shortcut in Settings → Shortcuts |
 | Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
@@ -100,6 +100,30 @@ Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc
 3. Launch `Switchrail.app` and use the menu bar icon to open Settings. Accessibility permission lets the app list and switch windows and handle global shortcuts. A new ad-hoc build may need its own permission grant.
 
 **Updates.** Use **View Fork Builds…** in the menu bar to open this fork’s GitHub Actions builds. This copy leaves the upstream Sparkle updater disabled. Quit older copies before launching the new app.
+
+## Use the sidebar from the keyboard
+
+Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sidebar** from the menu bar. A ring marks the keyboard selection. The sidebar temporarily shows group headings, pins and the create button, even when you normally hide the bar. Press `Esc` or `⌃⌘B` again to restore your view.
+
+| Command | Left or right sidebar | Bottom bar |
+| --- | --- | --- |
+| Select a row | ↑ ↓ | ← → |
+| Jump between groups | ← → | ↑ ↓ |
+| Reorder a window or group | ⌥↑ ⌥↓ | ⌥← ⌥→ |
+| Move a window between groups | ⌥← ⌥→ | ⌥↑ ⌥↓ |
+
+- **Tab** and **Shift–Tab** jump between groups in either layout. **Home** and **End** select the first or last item.
+- **Return** or **Space** activates the selection. On a group, this opens its most recent window on the current desktop.
+- **P** pins or unpins a window. Moving or pinning a window enables saved order in the sidebar.
+- **⌘N** requests New Window in the selected app when available. **⌘W** asks the app to close the selected window, so it can still prompt to save changes.
+- **⌘G** creates a group. **⇧⌘G** creates one containing the selected window. Select a group heading to rename it with **⌘R** or delete it with **⌘⌫** or **⌘W**. Deletion asks for confirmation and moves the windows to Ungrouped. They stay open.
+- **?** shows the commands for the current layout.
+
+## If Command–Tab does not show the switcher
+
+1. Open two windows. Hold **Command**, tap **Tab** and keep holding **Command** to see the list. Release it to switch.
+2. Choose **Show Window Switcher** from Switchrail’s menu bar icon. This opens a list that stays open until you select a window or cancel. If it works, check **Settings → Shortcuts → All windows** and quit any other app that takes over the shortcut.
+3. In **Settings → General**, check the shortcut status and click **Restart Shortcuts**. If needed, allow the installed copy of Switchrail in **System Settings → Privacy & Security → Accessibility**, then relaunch it. Only previews need Screen Recording permission.
 
 ## Usage
 

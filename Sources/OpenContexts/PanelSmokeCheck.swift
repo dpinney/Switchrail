@@ -11,6 +11,7 @@ enum PanelSmokeCheck {
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }
+        if let reason = AppController.shortcutPresentationFailure() { return fail(reason) }
         guard SidebarWidthSlider.selfCheck() else { return fail("sidebar width slider mismatch") }
         guard SettingsView.selfCheck() else { return fail("settings page layout mismatch") }
 

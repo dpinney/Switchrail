@@ -7,9 +7,19 @@ import SwiftUI
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let settingsWindowID = "local:settings"
     private let windowService = WindowService()
-    private let groupStore = GroupStore()
+    private let groupStore: GroupStore
     private let shortcuts = ShortcutController()
-    private let settings = AppSettings()
+    private let settings: AppSettings
+
+    override convenience init() {
+        self.init(settings: AppSettings(), groupStore: GroupStore())
+    }
+
+    private init(settings: AppSettings, groupStore: GroupStore) {
+        self.settings = settings
+        self.groupStore = groupStore
+        super.init()
+    }
     private lazy var launchAtLogin = LaunchAtLoginController()
 
     private lazy var sidebarKeyboard = SidebarKeyboardController(
@@ -651,5 +661,55 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private static func displayID(for screen: NSScreen) -> CGDirectDisplayID {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+}
+
+@MainActor
+extension AppController {
+    /// Exercise the full presentation path with two in-process windows and a private
+    /// preference domain. No system-wide tap, Accessibility grant or real app input.
+    static func shortcutPresentationFailure() -> String? {
+        let suite = "Switchrail.Presentation." + UUID().uuidString
+        guard let defaults = UserDefaults(suiteName: suite) else { return "test preferences unavailable" }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".json")
+        let app = AppController(settings: AppSettings(defaults: defaults), groupStore: GroupStore(fileURL: file))
+        app.settings.setSidebarMode(.hidden)
+        let fixtures = (1...2).map { index in
+            let w = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+            w.title = "Test window " + String(index)
+            app.windowService.registerLocalWindow(w, id: "local:test-" + String(index))
+            return w
+        }
+        defer {
+            app.dismissSidebar()
+            app.finishSwitcher(activating: nil)
+            app.sidebars.values.forEach { $0.close() }
+            app.switchers.values.forEach { $0.close() }
+            withExtendedLifetime(fixtures) {}
+        }
+        app.groupStore.updateLiveWindows(app.windowService.windows)
+        app.configureShortcuts()
+        app.rebuildPanels()
+        guard !app.switchers.isEmpty, app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.session?.results.count == 2, let first = app.session?.selectedWindowID,
+              app.switchers.values.allSatisfy({ $0.isVisible }) else { return "Command-Tab did not present two windows" }
+        guard app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.session?.selectedWindowID != first, app.shortcuts.smokePress(53),
+              app.session == nil, app.switchers.values.allSatisfy({ !$0.isVisible }) else {
+            return "Command-Tab did not cycle and dismiss"
+        }
+        guard app.sidebars.values.allSatisfy({ !$0.isVisible }),
+              app.shortcuts.smokePress(11, flags: [.maskCommand, .maskControl]),
+              let sidebar = app.sidebarKeyboard.panel, sidebar.isVisible, sidebar.isKeyWindow,
+              sidebar.keyboardRows.contains(.window("local:test-1")) else {
+            return "Control-Command-B did not focus the hidden sidebar"
+        }
+        guard app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.sidebarKeyboard.panel == nil, !sidebar.isVisible,
+              app.switchers.values.allSatisfy({ $0.isVisible }) else {
+            return "Command-Tab did not take over from the sidebar"
+        }
+        return nil
     }
 }

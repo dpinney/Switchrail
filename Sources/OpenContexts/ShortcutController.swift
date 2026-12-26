@@ -571,6 +571,13 @@ final class ShortcutController: ObservableObject {
         }
     }
 
+    /// Use the actual shortcut bindings and action handler without posting global keystrokes.
+    func smokePress(_ keyCode: UInt16, flags: CGEventFlags = []) -> Bool {
+        guard eventTap == nil, let action = keyAction(keyCode: keyCode, flags: flags) else { return false }
+        emit(action, deferred: false)
+        return true
+    }
+
     private static func recoverySelfCheck() -> Bool {
         var plan = TapMaintenance()
         guard plan.nextDelay(healthy: false) == nil else { return false }
