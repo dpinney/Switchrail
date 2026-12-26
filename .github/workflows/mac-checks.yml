@@ -1,0 +1,38 @@
+name: Mac app checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.*'
+      - 'scripts/build-app.sh'
+      - '.github/workflows/mac-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run unit tests
+        run: swift test
+      - name: Build and verify the app
+        run: APP_ARCH=universal SIGNING_MODE=adhoc bash scripts/build-app.sh
+      - name: Check panels in AppKit
+        run: dist/OpenContexts.app/Contents/MacOS/OpenContexts --ui-self-check
+      - name: Preserve the app bundle and framework links
+        run: ditto -c -k --keepParent dist/OpenContexts.app dist/OpenContexts.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: OpenContexts-universal-adhoc
+          path: dist/OpenContexts.zip
+          retention-days: 14
+          if-no-files-found: error
