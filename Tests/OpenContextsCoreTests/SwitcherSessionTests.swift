@@ -111,6 +111,37 @@ final class SwitcherSessionTests: XCTestCase {
         XCTAssertTrue(store.pinnedWindowIDs.isEmpty)
     }
 
+    func testGroupMoveKeepsSelectionInRecentOrder() throws {
+        var session = try start(grouped: true)
+        XCTAssertEqual(session.selectedWindowID, "b")
+        XCTAssertTrue(session.refresh(windows: [c, a, b], allSpaces: false,
+                                      assignments: ["a": "work", "b": "personal", "c": "personal"]))
+        XCTAssertEqual(session.groupID, "personal")
+        XCTAssertEqual(session.selectedWindowID, "b")
+    }
+
+    func testDragInAnotherGroupDoesNotSaveTemporarilyClampedPin() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = GroupStore(fileURL: dir.appendingPathComponent("groups.json"))
+        let d = WindowInfo(id: "d", appID: "web", appName: "Browser", title: "Delta", processID: 2)
+        store.reconcile([a, b, c, d])
+        store.createGroup(name: "Work")
+        let work = try XCTUnwrap(store.groups.last?.id)
+        store.moveWindow(id: "a", to: work)
+        store.moveWindow(id: "b", to: work)
+        store.togglePin(id: "b")
+        XCTAssertEqual(store.pinPosition(id: "b"), 1)
+        store.updateLiveWindows([b, c, d])
+        store.moveWindow(id: "d", to: GroupStore.ungroupedID, before: "c")
+        XCTAssertEqual(store.pinPosition(id: "b"), 1)
+        store.moveWindow(id: "c", to: GroupStore.ungroupedID, before: "d",
+                         visibleOrderByGroup: [work: ["b"], GroupStore.ungroupedID: ["c", "d"]])
+        XCTAssertEqual(store.pinPosition(id: "b"), 1)
+        store.updateLiveWindows([a, b, c, d])
+        XCTAssertEqual(store.windows(in: work).map(\.id), ["a", "b"])
+    }
+
     func testSavedOrderStepsRelativeToFocusAndWrapsWithoutGroupTabs() throws {
         func start(_ focus: String?, reverse: Bool = false) throws -> SwitcherSession {
             try XCTUnwrap(SwitcherSession(windows: [a, b, c], processID: nil, allSpaces: false,

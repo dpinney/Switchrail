@@ -246,6 +246,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         self.language = language
         let positionChanged = renderedPosition != position
         let displayModeChanged = renderedItemDisplayMode != itemDisplayMode || self.previewMode != previewMode
+        if self.previewMode != previewMode { WindowPreviewView.endReveal(in: self) }
         self.previewMode = previewMode
         let languageChanged = renderedLanguage != language
         if positionChanged || displayModeChanged || widthChanged {
@@ -1646,8 +1647,12 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     fileprivate func smokeBadgeIsValid(text: String, diameter: CGFloat) -> Bool {
         guard let badgeLabel, !badgeLabel.isHidden else { return false }
         layoutSubtreeIfNeeded()
-        return badgeLabel.stringValue == text
-            && badgeLabel.layer?.backgroundColor == NSColor.systemRed.cgColor
+        // AppKit can give a material-backed row a vibrant appearance distinct from NSApp.
+        var matchesRed = false
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            matchesRed = badgeLabel.layer?.backgroundColor == NSColor.systemRed.cgColor
+        }
+        return badgeLabel.stringValue == text && matchesRed
             && badgeWidthConstraint?.constant == diameter
             && badgeHeightConstraint?.constant == diameter
             && badgeTrailingConstraint?.constant == 3
@@ -1679,7 +1684,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     fileprivate var smokeBadgeIsHidden: Bool { badgeLabel?.isHidden == true }
 
     fileprivate var smokeBadgeLayoutDescription: String? {
-        badgeLabel.map { "frame=\($0.frame) bounds=\($0.layer?.bounds ?? .zero) constraints=\(badgeWidthConstraint?.constant ?? -1)x\(badgeHeightConstraint?.constant ?? -1)" }
+        badgeLabel.map { "text=\($0.stringValue) shown=\(!$0.isHidden) radius=\($0.layer?.cornerRadius ?? -1) icon=\(iconView?.image != nil) color=\(String(describing: $0.layer?.backgroundColor)) frame=\($0.frame) bounds=\($0.layer?.bounds ?? .zero) constraints=\(badgeWidthConstraint?.constant ?? -1)x\(badgeHeightConstraint?.constant ?? -1)" }
     }
 
     override func accessibilityPerformPress() -> Bool {

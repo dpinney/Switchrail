@@ -46,7 +46,7 @@ public struct SwitcherSession {
                                  assignments: [String: String]?, savedOrder: [String]? = nil) -> Bool {
         let selected = selectedWindowID
         let hasWindows = load(windows, allSpaces: allSpaces, assignments: assignments, savedOrder: savedOrder)
-        if groupID != nil, followsSavedOrder, let selected, let destination = groupIDs[selected] {
+        if groupID != nil, let selected, let destination = groupIDs[selected] {
             groupID = destination
         } else if let groupID, groupCounts[groupID] == nil {
             self.groupID = nil

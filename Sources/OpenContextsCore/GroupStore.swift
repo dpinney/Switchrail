@@ -277,9 +277,14 @@ public final class GroupStore: ObservableObject {
         if visibleOrderByGroup != nil || (groupID == Self.ungroupedID && activeWindows[id] != nil) {
             persistUnsavedLiveWindows()
         }
-        var order = visibleOrderByGroup ?? Dictionary(uniqueKeysWithValues: groups.map {
-            ($0.id, windows(in: $0.id).map(\.id).filter { $0 != id })
-        })
+        // Other groups can temporarily have fewer rows than their stored pin positions.
+        // A drag must not save those clamped positions as permanent edits.
+        let source = savedIDByWindowID[id].flatMap(location(of:))?.groupID ?? Self.ungroupedID
+        let affected = groups.filter { $0.id == groupID || $0.id == source }
+        var order = visibleOrderByGroup?.filter { $0.key == groupID || $0.key == source }
+            ?? Dictionary(uniqueKeysWithValues: affected.map {
+                ($0.id, windows(in: $0.id).map(\.id).filter { $0 != id })
+            })
         if visibleOrderByGroup == nil {
             let index = windowID.flatMap { order[groupID]?.firstIndex(of: $0) }
                 ?? order[groupID, default: []].count
@@ -288,7 +293,7 @@ public final class GroupStore: ObservableObject {
         let destination = windows(in: groupID).map(\.id).filter { $0 != id }
         let requestedPosition = windowID.flatMap { destination.firstIndex(of: $0) } ?? destination.count
         let movedKey = activeWindows[id].map { WindowKey(appID: $0.appID, title: $0.title) }
-        let pinnedSlots = Dictionary(uniqueKeysWithValues: groups.map {
+        let pinnedSlots = Dictionary(uniqueKeysWithValues: affected.map {
             ($0.id, pinnedPositions(in: $0.id).filter { $0.0 != movedKey })
         })
         if savedIDByWindowID[id] == nil {

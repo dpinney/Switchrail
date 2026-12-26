@@ -8,12 +8,14 @@ final class SwitcherEditor: NSObject {
     private let settings: AppSettings
     private let onBegin: (String) -> Void
     private let onEnd: () -> Void
+    let switchingWithControl: () -> Bool
     private(set) var sourceID: String?
     private(set) var isShowingMenu = false
     var visiblePins: Set<String> { settings.switcherShowsPins ? store.pinnedWindowIDs : [] }
 
     init(store: GroupStore, settings: AppSettings, onBegin: @escaping (String) -> Void,
-         onEnd: @escaping () -> Void) {
+         onEnd: @escaping () -> Void, switchingWithControl: @escaping () -> Bool = { false }) {
+        self.switchingWithControl = switchingWithControl
         self.store = store
         self.settings = settings
         self.onBegin = onBegin

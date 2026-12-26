@@ -132,7 +132,11 @@ private final class PreviewCoordinator: NSObject {
         } else {
             clients.add(view)
             // The switcher rebuilds rows on every keyboard selection.
-            view.displayPreview(view.key.flatMap { frames[$0]?.image })
+            if let cached = view.key.flatMap({ frames[$0]?.image }), CGPreflightScreenCaptureAccess() {
+                view.displayPreview(cached)
+            } else {
+                view.displayPreview(nil)
+            }
             start()
         }
     }
@@ -161,18 +165,26 @@ private final class PreviewCoordinator: NSObject {
     @objc private func tick(_ timer: Timer) {
         let views = clients.allObjects
         let now = ProcessInfo.processInfo.systemUptime
+        let allowed = !views.isEmpty && CGPreflightScreenCaptureAccess()
         var visible = Set<PreviewKey>()
+        let attached = Set(views.compactMap(\.key))
         for view in views {
-            guard let key = view.visibleKey else {
+            guard allowed, let key = view.visibleKey else {
                 view.displayPreview(nil)
                 continue
             }
             visible.insert(key)
-            if frames[key] == nil { frames[key] = Frame() }
+            if frames[key] == nil {
+                frames[key] = Frame()
+                // Refresh a stale catalog before treating a newly opened window as unavailable.
+                if windows[key.source.number]?.owningApplication?.processID != key.source.pid {
+                    catalogExpiry = 0
+                }
+            }
             frames[key]?.lastVisible = now
             view.displayPreview(frames[key]?.image)
         }
-        guard !visible.isEmpty, CGPreflightScreenCaptureAccess() else {
+        guard !visible.isEmpty else {
             frames.removeAll()
             windows.removeAll()
             catalogExpiry = 0
@@ -190,7 +202,8 @@ private final class PreviewCoordinator: NSObject {
         let panels = Set(visible.map(\.panel))
         let inactive = frames.filter { !visible.contains($0.key) }
             .sorted { $0.value.lastVisible > $1.value.lastVisible }
-        for (index, entry) in inactive.enumerated() where index >= 64 || !panels.contains(entry.key.panel) {
+        for (index, entry) in inactive.enumerated() where index >= 64
+            || !panels.contains(entry.key.panel) || !attached.contains(entry.key) {
             frames.removeValue(forKey: entry.key)
         }
         let due = visible.filter { key in

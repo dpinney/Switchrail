@@ -217,6 +217,10 @@ final class SwitcherPanel: NSPanel {
             $0.removeFromSuperview()
         }
 
+        let area = displayScreen.visibleFrame
+        let width = max(320, min(previewMode == .off ? 600 : 720, area.width - 48))
+        // Leave room for a title, group label and pin even on a narrow display.
+        let rowMode: WindowPreviewMode = width >= 500 ? previewMode : .off
         let pins = editor?.visiblePins ?? []
         var selectedRow: SwitcherRow?
         var sectionCount = 0
@@ -249,7 +253,7 @@ final class SwitcherPanel: NSPanel {
             }
             previousSpaceID = window.space?.id
             let row = SwitcherRow(
-                match: match, selected: index == selectedIndex, previewMode: previewMode,
+                match: match, selected: index == selectedIndex, previewMode: rowMode,
                 editor: editor, pinned: pins.contains(window.id), canReorder: query.isEmpty, language: language,
                 groupName: scope?.selectedID == nil ? scope?.windowGroupNames[window.id] : nil,
                 onPointerMove: { [weak self] pointer in
@@ -263,9 +267,7 @@ final class SwitcherPanel: NSPanel {
             if index == selectedIndex { selectedRow = row }
         }
 
-        let area = displayScreen.visibleFrame
-        let width = max(320, min(previewMode == .off ? 600 : 720, area.width - 48))
-        let rowHeight = SwitcherRow.height(for: previewMode)
+        let rowHeight = SwitcherRow.height(for: rowMode)
         let minimumListHeight: CGFloat = scope?.selectedID == nil ? 100 : 76
         let height = min(max(CGFloat(totalWindowCount ?? results.count) * rowHeight
                              + CGFloat(sectionCount) * 26 + 16, minimumListHeight)
@@ -606,7 +608,7 @@ private final class SwitcherRow: NSButton {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control), editor != nil {
+        if event.modifierFlags.contains(.control), editor?.switchingWithControl() == false {
             rightMouseDown(with: event)
             return
         }

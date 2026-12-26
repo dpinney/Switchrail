@@ -167,6 +167,7 @@ final class ShortcutController: ObservableObject {
     private var runLoopSource: CFRunLoopSource?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var state = ShortcutState()
+    var switchingWithControl: Bool { state.heldModifiers.contains(.maskControl) }
     private var recordingMonitor: Any?
     private var saveRecording: ((KeyboardShortcut) -> Bool)?
 

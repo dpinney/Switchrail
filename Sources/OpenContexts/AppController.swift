@@ -22,8 +22,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.shortcuts.keepOpenForEditing()
         if self.searchSessionID == nil { self.startSearchDismissal() }
     }, onEnd: { [weak self] in
-        self?.refreshVisibleSwitcher()
-    })
+        self?.refreshVisibleSwitcher(resetHover: true)
+    }, switchingWithControl: { [weak self] in self?.shortcuts.switchingWithControl == true })
 
     private var sidebars: [CGDirectDisplayID: SidebarPanel] = [:]
     private var switchers: [CGDirectDisplayID: SwitcherPanel] = [:]
@@ -360,14 +360,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         searchSessionID = nil
     }
 
-    private func refreshVisibleSwitcher() {
+    private func refreshVisibleSwitcher(resetHover: Bool = false) {
         guard session != nil, switcherEditor.sourceID == nil else { return }
         guard session?.refresh(windows: windowService.windows, allSpaces: settings.showWindowsFromAllDesktops,
                                assignments: groupAssignments, savedOrder: switcherOrder) == true else {
             finishSwitcher(activating: nil)
             return
         }
-        updateSwitchers()
+        updateSwitchers(resetHover: resetHover)
     }
 
     private func dismissSidebar() {
