@@ -94,6 +94,12 @@ private struct ShortcutState {
     private(set) var heldModifiers: CGEventFlags = []
     private(set) var searchQuery = ""
 
+    mutating func keepOpenForEditing() {
+        guard isSwitching else { return }
+        isSearchSession = true
+        heldModifiers = []
+    }
+
     mutating func beginSearch(allowed: Bool) -> SwitcherAction? {
         guard !isSwitching, allowed else { return nil }
         isSwitching = true
@@ -269,6 +275,10 @@ final class ShortcutController: ObservableObject {
         runLoopSource = nil
         eventTap = nil
         isRunning = false
+    }
+
+    func keepOpenForEditing() {
+        state.keepOpenForEditing()
     }
 
     func resetState() {

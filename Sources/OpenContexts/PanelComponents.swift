@@ -2,12 +2,13 @@ import AppKit
 import OpenContextsCore
 import QuartzCore
 
-let appAccentColor = NSColor(srgbRed: 80 / 255, green: 151 / 255,
-                            blue: 247 / 255, alpha: 1)
+// White secondary labels need enough contrast even at the 11 pt caption size.
+let appAccentColor = NSColor(srgbRed: 0, green: 110 / 255, blue: 220 / 255, alpha: 1)
 
 /// Keep the scroll view and the clickable controls inside the native material.
 @MainActor
 func panelSurface(content: NSView, fallback: NSVisualEffectView.Material, radius: CGFloat) -> NSView {
+    content.autoresizingMask = [.width, .height]
     #if compiler(>=6.2)
     if #available(macOS 26, *) {
         let glass = NSGlassEffectView()
@@ -26,7 +27,6 @@ func panelSurface(content: NSView, fallback: NSVisualEffectView.Material, radius
     blur.layer?.cornerCurve = .continuous
     blur.layer?.masksToBounds = true
     content.frame = blur.bounds
-    content.autoresizingMask = [.width, .height]
     blur.addSubview(content)
     return blur
 }

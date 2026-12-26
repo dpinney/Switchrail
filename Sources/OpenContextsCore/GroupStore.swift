@@ -122,6 +122,11 @@ public final class GroupStore: ObservableObject {
         }
     }
 
+    /// The same live rows as the sidebar, including pinned positions and newly opened windows.
+    public var orderedWindowIDs: [String] {
+        groups.flatMap { windows(in: $0.id).map(\.id) }
+    }
+
     public func windows(in groupID: String) -> [WindowInfo] {
         guard groups.contains(where: { $0.id == groupID }) else { return [] }
         let windowIDBySavedID = Dictionary(uniqueKeysWithValues: savedIDByWindowID.map { ($0.value, $0.key) })
@@ -241,8 +246,11 @@ public final class GroupStore: ObservableObject {
 
     public func moveWindow(id: String, to groupID: String, before windowID: String? = nil,
                            visibleOrderByGroup: [String: [String]]? = nil) {
-        guard groups.contains(where: { $0.id == groupID }) else { return }
-        if visibleOrderByGroup != nil { persistUnsavedLiveWindows() }
+        guard id != windowID, groups.contains(where: { $0.id == groupID }) else { return }
+        // A drop among recently opened windows needs saved IDs for its neighbors, too.
+        if visibleOrderByGroup != nil || (groupID == Self.ungroupedID && activeWindows[id] != nil) {
+            persistUnsavedLiveWindows()
+        }
         var order = visibleOrderByGroup ?? Dictionary(uniqueKeysWithValues: groups.map {
             ($0.id, windows(in: $0.id).map(\.id).filter { $0 != id })
         })

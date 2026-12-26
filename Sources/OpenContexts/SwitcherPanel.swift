@@ -16,6 +16,7 @@ final class SwitcherPanel: NSPanel {
         let shortcut: String?
     }
 
+    private let editor: SwitcherEditor?
     private let stack = FlippedStackView()
     private let scroll = NSScrollView()
     private let groupStack = NSStackView()
@@ -41,11 +42,12 @@ final class SwitcherPanel: NSPanel {
     private weak var selectedRow: SwitcherRow?
     private var hoverOrigin = NSEvent.mouseLocation
 
-    init(screen: NSScreen, onActivate: @escaping (String) -> Void,
+    init(screen: NSScreen, editor: SwitcherEditor? = nil, onActivate: @escaping (String) -> Void,
          onSelect: @escaping (String) -> Void,
          onSelectGroup: @escaping (String) -> Void = { _ in },
          onToggleGroups: @escaping () -> Void = {}) {
         self.displayScreen = screen
+        self.editor = editor
         self.onActivate = onActivate
         self.onSelect = onSelect
         self.onSelectGroup = onSelectGroup
@@ -193,7 +195,7 @@ final class SwitcherPanel: NSPanel {
     func update(results: [WindowSearch.Match], selectedIndex: Int, resetHover: Bool = false,
                 groupBySpace: Bool = false,
                 query: String = "", totalWindowCount: Int? = nil, language: AppLanguage = .system,
-                searchFocused: Bool = false, scope: GroupScope? = nil) {
+                searchFocused: Bool = false, scope: GroupScope? = nil, previewMode: WindowPreviewMode = .off) {
         if resetHover {
             hoverOrigin = NSEvent.mouseLocation
         }
@@ -246,10 +248,11 @@ final class SwitcherPanel: NSPanel {
             }
             previousSpaceID = window.space?.id
             let row = SwitcherRow(
-                match: match, selected: index == selectedIndex,
+                match: match, selected: index == selectedIndex, previewMode: previewMode,
+                editor: editor, canReorder: query.isEmpty, language: language,
                 groupName: scope?.selectedID == nil ? scope?.windowGroupNames[window.id] : nil,
                 onPointerMove: { [weak self] pointer in
-                    guard self?.canHover(at: pointer) == true else { return }
+                    guard self?.editor?.sourceID == nil, self?.canHover(at: pointer) == true else { return }
                     self?.onSelect(window.id)
                 },
                 action: { [weak self] in self?.onActivate(window.id) }
@@ -260,9 +263,10 @@ final class SwitcherPanel: NSPanel {
         }
 
         let area = displayScreen.visibleFrame
-        let width = max(320, min(600, area.width - 48))
+        let width = max(320, min(previewMode == .off ? 600 : 720, area.width - 48))
+        let rowHeight = SwitcherRow.height(for: previewMode)
         let minimumListHeight: CGFloat = scope?.selectedID == nil ? 100 : 76
-        let height = min(max(CGFloat(totalWindowCount ?? results.count) * SwitcherRow.height
+        let height = min(max(CGFloat(totalWindowCount ?? results.count) * rowHeight
                              + CGFloat(sectionCount) * 26 + 16, minimumListHeight)
                          + 40 + groupBarHeight.constant,
                          max(140, area.height - 80))
@@ -279,6 +283,7 @@ final class SwitcherPanel: NSPanel {
     func hideSwitcher() {
         updateSearchCaret(focused: false, empty: true)
         orderOut(nil)
+        WindowPreviewView.endReveal(in: self)
     }
 
     private func updateSearchCaret(focused: Bool, empty: Bool) {
@@ -452,30 +457,58 @@ final class SwitcherPanel: NSPanel {
         !groupModeButton.isHidden && groupModeButton.frame.width >= groupModeButton.attributedTitle.size().width
     }
 
+    var smokePreviewLayoutIsValid: Bool {
+        let rows = stack.arrangedSubviews.compactMap { $0 as? SwitcherRow }
+        return !rows.isEmpty && rows.allSatisfy {
+            $0.frame.height == 84 && $0.smokeHitRegionsRouteToRow && $0.smokeColumnsAreValid
+                && $0.subviews.contains { $0 is WindowPreviewView && $0.frame.size == NSSize(width: 124, height: 72) }
+        }
+    }
     var smokeSelectedWindowLabel: String? { selectedRow?.accessibilityLabel() }
 }
 
 @MainActor
 private final class SwitcherRow: NSButton {
     static let height: CGFloat = 28
+
+    static func height(for preview: WindowPreviewMode) -> CGFloat {
+        preview == .off ? height : 84
+    }
     static let cornerRadius: CGFloat = 6
 
     private let callback: () -> Void
     private let appLabel: NSTextField
-    private let iconView: NSImageView
+    private let iconView: NSView
+    private let record: WindowInfo
+    private let editor: SwitcherEditor?
+    private let canReorder: Bool
+    private var pressLocation: NSPoint?
+    private var isMoving = false
+    private let insertionLine = CALayer()
     private let titleLabel: NSTextField
     private let selected: Bool
     private let onPointerMove: (NSPoint) -> Void
     private var trackingArea: NSTrackingArea?
 
-    init(match: WindowSearch.Match, selected: Bool, groupName: String? = nil,
+    init(match: WindowSearch.Match, selected: Bool, previewMode: WindowPreviewMode,
+         editor: SwitcherEditor?, canReorder: Bool, language: AppLanguage, groupName: String? = nil,
          onPointerMove: @escaping (NSPoint) -> Void,
          action: @escaping () -> Void) {
         let window = match.window
         callback = action
         self.onPointerMove = onPointerMove
         appLabel = NSTextField(labelWithString: window.appName)
-        iconView = NSImageView(image: applicationIcon(for: window))
+        self.record = window
+        self.editor = editor
+        self.canReorder = canReorder
+        let icon = applicationIcon(for: window)
+        if previewMode == .off {
+            let image = NSImageView(image: icon)
+            image.imageScaling = .scaleProportionallyDown
+            iconView = image
+        } else {
+            iconView = WindowPreviewView(window: window, mode: previewMode, fallback: icon)
+        }
         titleLabel = NSTextField(labelWithString: window.displayTitle)
         self.selected = selected
         super.init(frame: .zero)
@@ -502,10 +535,23 @@ private final class SwitcherRow: NSButton {
             label.attributedStringValue = text
         }
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        iconView.imageScaling = .scaleProportionallyDown
         [appLabel, iconView, titleLabel].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
+        }
+        let pinned = editor?.isPinned(window.id) == true
+        if pinned {
+            let pin = NSImageView()
+            pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
+            pin.contentTintColor = selected ? .white : .secondaryLabelColor
+            pin.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(pin)
+            NSLayoutConstraint.activate([
+                pin.centerYAnchor.constraint(equalTo: centerYAnchor),
+                pin.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
+                pin.widthAnchor.constraint(equalToConstant: 13),
+                pin.heightAnchor.constraint(equalToConstant: 13)
+            ])
         }
         let trailingView: NSLayoutXAxisAnchor
         if let groupName {
@@ -527,26 +573,95 @@ private final class SwitcherRow: NSButton {
             trailingView = trailingAnchor
         }
         NSLayoutConstraint.activate([
-            appLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            appLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 25),
             appLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            appLabel.widthAnchor.constraint(equalToConstant: 150),
+            appLabel.widthAnchor.constraint(equalToConstant: 137),
             iconView.leadingAnchor.constraint(equalTo: appLabel.trailingAnchor, constant: 14),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 24),
-            iconView.heightAnchor.constraint(equalToConstant: 24),
+            iconView.widthAnchor.constraint(equalToConstant: previewMode == .off ? 24 : 124),
+            iconView.heightAnchor.constraint(equalToConstant: previewMode == .off ? 24 : 72),
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
             titleLabel.trailingAnchor.constraint(equalTo: trailingView, constant: -12),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
         target = self
         self.action = #selector(invoke)
-        heightAnchor.constraint(equalToConstant: Self.height).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.height(for: previewMode)).isActive = true
+        if editor != nil, canReorder {
+            toolTip = L10n.text("Drag to reorder within a group", language: language)
+        }
         setAccessibilitySelected(selected)
         let detail = window.displayTitle == window.appName ? nil : window.displayTitle
-        setAccessibilityLabel([window.appName, detail, groupName].compactMap { $0 }.joined(separator: ", "))
+        let pinLabel = pinned ? L10n.text("Pin", language: language) : nil
+        setAccessibilityLabel([window.appName, detail, pinLabel, groupName].compactMap { $0 }.joined(separator: ", "))
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let editor else { super.rightMouseDown(with: event); return }
+        editor.begin(record.id)
+        defer { editor.finish() }
+        NSMenu.popUpContextMenu(editor.menu(for: record.id), with: event, for: self)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), editor != nil {
+            rightMouseDown(with: event)
+            return
+        }
+        guard editor != nil, canReorder else { super.mouseDown(with: event); return }
+        pressLocation = event.locationInWindow
+    }
+
+    // Track locally so moving a row cannot expose window titles or screenshots on a pasteboard.
+    override func mouseDragged(with event: NSEvent) {
+        guard let editor, let origin = pressLocation else { return }
+        let location = event.locationInWindow
+        if !isMoving {
+            guard hypot(location.x - origin.x, location.y - origin.y) > 3 else { return }
+            isMoving = true
+            editor.begin(record.id)
+        }
+        _ = superview?.autoscroll(with: event)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        insertionLine.removeFromSuperlayer()
+        if let (target, after) = destination(for: event) {
+            let b = target.bounds
+            let top = target.isFlipped ? b.minY : b.maxY - 2
+            let bottom = target.isFlipped ? b.maxY - 2 : b.minY
+            insertionLine.frame = NSRect(x: 4, y: after ? bottom : top, width: b.width - 8, height: 2)
+            insertionLine.backgroundColor = NSColor.controlAccentColor.cgColor
+            target.layer?.addSublayer(insertionLine)
+        }
+        CATransaction.commit()
+    }
+
+    private func destination(for event: NSEvent) -> (SwitcherRow, Bool)? {
+        guard let stack = superview else { return nil }
+        let point = stack.convert(event.locationInWindow, from: nil)
+        guard stack.visibleRect.contains(point),
+              let row = stack.subviews.compactMap({ $0 as? SwitcherRow }).first(where: { $0.frame.contains(point) }),
+              row.record.space?.id == record.space?.id,
+              editor?.canDrop(on: row.record.id) == true else { return nil }
+        return (row, stack.isFlipped ? point.y >= row.frame.midY : point.y < row.frame.midY)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard pressLocation != nil else { return }
+        pressLocation = nil
+        if isMoving {
+            isMoving = false
+            insertionLine.removeFromSuperlayer()
+            if let (target, after) = destination(for: event) {
+                editor?.drop(on: target.record.id, after: after)
+            }
+            editor?.finish()
+        } else if visibleRect.contains(convert(event.locationInWindow, from: nil)) {
+            callback()
+        }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -565,7 +680,8 @@ private final class SwitcherRow: NSButton {
     fileprivate func smokePointerMove(_ pointer: NSPoint) { onPointerMove(pointer) }
 
     private func selectUnderPointer(_ event: NSEvent) {
-        guard let window, visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return }
+        guard NSEvent.pressedMouseButtons == 0, let window,
+              visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return }
         onPointerMove(window.convertPoint(toScreen: event.locationInWindow))
     }
 

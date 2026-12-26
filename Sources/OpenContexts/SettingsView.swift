@@ -1,9 +1,11 @@
 import AppKit
+import CoreGraphics
 import OpenContextsCore
 import SwiftUI
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General"
+    case views = "Views"
     case sidebar = "Sidebar"
     case shortcuts = "Shortcuts"
 
@@ -11,6 +13,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
+        case .views: "rectangle.on.rectangle"
         case .sidebar: "sidebar.left"
         case .shortcuts: "keyboard"
         }
@@ -32,6 +35,7 @@ struct SettingsView: View {
             List(selection: $page) {
                 navigationItem(.general)
                 Section(L10n.text("Features", language: language)) {
+                    navigationItem(.views)
                     navigationItem(.sidebar)
                     navigationItem(.shortcuts)
                 }
@@ -43,6 +47,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     switch page {
                     case .general: generalSettings
+                    case .views: viewSettings
                     case .sidebar: sidebarSettings
                     case .shortcuts: shortcutSettings
                     }
@@ -86,17 +91,10 @@ struct SettingsView: View {
         Group {
             settingsRow("Window switcher") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Enable window switcher groups", language: language), isOn: Binding(
-                        get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
-                    ))
-                    Toggle(L10n.text("Open switcher in group mode", language: language), isOn: Binding(
-                        get: { settings.startsInGroupMode }, set: settings.setStartsInGroupMode
-                    ))
-                    .disabled(!settings.switcherGroupsEnabled)
                     Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
                         get: { settings.showWindowsFromAllDesktops }, set: settings.setShowWindowsFromAllDesktops
                     ))
-                    Text(L10n.text("The current desktop comes first in recent order. Other desktops stay grouped in a stable order.", language: language))
+                    Text(L10n.text("The current desktop comes first. Windows on other desktops are grouped by desktop.", language: language))
                         .foregroundStyle(.secondary)
                 }
                 .toggleStyle(.checkbox)
@@ -208,6 +206,82 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var viewSettings: some View {
+        Group {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 16) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Text(L10n.text("Sidebar", language: language)).bold()
+                    Text(L10n.text("Window switcher", language: language)).bold()
+                }
+                Divider()
+                GridRow {
+                    Text(L10n.text("Window order", language: language))
+                    Text(L10n.text("Saved order", language: language))
+                    Picker(L10n.text("Switcher order", language: language), selection: Binding(
+                        get: { settings.switcherUsesSidebarOrder }, set: settings.setSwitcherUsesSidebarOrder
+                    )) {
+                        Text(L10n.text("Most recent first", language: language)).tag(false)
+                        Text(L10n.text("Saved order", language: language)).tag(true)
+                    }
+                    .labelsHidden()
+                }
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(L10n.text("Groups", language: language))
+                    Text(L10n.text("Always on", language: language))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(L10n.text("Enable groups", language: language), isOn: Binding(
+                            get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
+                        ))
+                        Toggle(L10n.text("Start in group mode", language: language), isOn: Binding(
+                            get: { settings.startsInGroupMode }, set: settings.setStartsInGroupMode
+                        ))
+                        .disabled(!settings.switcherGroupsEnabled)
+                    }
+                    .toggleStyle(.checkbox)
+                }
+                if #available(macOS 14.0, *) {
+                    GridRow {
+                        Text(L10n.text("Previews", language: language))
+                        previewPicker("Sidebar previews", selection: Binding(
+                            get: { settings.sidebarPreviewMode }, set: settings.setSidebarPreviewMode
+                        ))
+                        previewPicker("Switcher previews", selection: Binding(
+                            get: { settings.switcherPreviewMode }, set: settings.setSwitcherPreviewMode
+                        ))
+                    }
+                }
+            }
+            Text(L10n.text("Drag in either view to reorder windows within a group. Right-click a window to pin it. Both views share pins and saved order.", language: language))
+                .foregroundStyle(.secondary)
+            Divider()
+            if #available(macOS 14.0, *) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.text("Previews", language: language)).bold()
+                    Text(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
+                    Text(L10n.text("Previews stay in memory on this Mac. OpenContexts never saves or uploads them.", language: language))
+                        .foregroundStyle(.secondary)
+                }
+                if settings.sidebarPreviewMode != .off || settings.switcherPreviewMode != .off {
+                    ScreenRecordingAccess(language: language)
+                }
+            } else {
+                Text(L10n.text("Window previews require macOS 14 or later.", language: language))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func previewPicker(_ title: String, selection: Binding<WindowPreviewMode>) -> some View {
+        Picker(L10n.text(title, language: language), selection: selection) {
+            ForEach(WindowPreviewMode.allCases, id: \.self) { mode in
+                Text(mode.title(language)).tag(mode)
+            }
+        }
+        .labelsHidden()
+        .frame(minWidth: 150)
     }
 
     private var sidebarSettings: some View {
@@ -389,6 +463,41 @@ struct SettingsView: View {
             }
         }
         return true
+    }
+}
+
+private struct ScreenRecordingAccess: View {
+    let language: AppLanguage
+    @State private var granted = false
+    @State private var failedToOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L10n.text("Screen Recording", language: language)).bold()
+                Text(L10n.text(granted ? "Granted" : "Not granted", language: language))
+                    .foregroundStyle(.secondary)
+            }
+            if !granted {
+                Text(L10n.text("Allow Screen Recording for previews. Until then, you’ll see app icons.", language: language))
+                HStack {
+                    Button(L10n.text("Request access", language: language)) {
+                        granted = CGRequestScreenCaptureAccess()
+                    }
+                    Button(L10n.text("Open System Settings", language: language)) {
+                        let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                        failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
+                    }
+                }
+                if failedToOpen {
+                    Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
+                }
+            }
+        }
+        .onAppear { granted = CGPreflightScreenCaptureAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            granted = CGPreflightScreenCaptureAccess()
+        }
     }
 }
 

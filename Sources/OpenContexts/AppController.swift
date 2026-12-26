@@ -16,6 +16,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
     )
 
+    private lazy var switcherEditor = SwitcherEditor(store: groupStore, settings: settings, onBegin: { [weak self] id in
+        guard let self, self.session != nil else { return }
+        _ = self.session?.select(id: id)
+        self.shortcuts.keepOpenForEditing()
+        if self.searchSessionID == nil { self.startSearchDismissal() }
+    }, onEnd: { [weak self] in
+        self?.refreshVisibleSwitcher()
+    })
+
     private var sidebars: [CGDirectDisplayID: SidebarPanel] = [:]
     private var switchers: [CGDirectDisplayID: SwitcherPanel] = [:]
     private var cancellables: Set<AnyCancellable> = []
@@ -166,7 +175,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 onDeleteGroup: { [weak self] in self?.groupStore.deleteGroup(id: $0) }
             )
             switchers[id] = SwitcherPanel(
-                screen: screen,
+                screen: screen, editor: switcherEditor,
                 onActivate: { [weak self] id in self?.finishSwitcher(activating: id) },
                 onSelect: { [weak self] id in self?.selectSwitcherWindow(id: id) },
                 onSelectGroup: { [weak self] id in self?.changeSwitcherGroup(to: id) },
@@ -195,7 +204,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 sidebarWidth: CGFloat(settings.sidebarWidth),
                 position: settings.sidebarPosition,
                 itemDisplayMode: settings.sidebarItemDisplayMode,
-                language: settings.language
+                language: settings.language, previewMode: settings.sidebarPreviewMode
             )
             panel.updateBadges(windowService.appBadges)
             panel.updateFocusedWindow(windowService.focusedWindowID)
@@ -206,6 +215,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shortcuts.configure(allWindows: settings.allWindowsShortcut, currentApp: settings.currentAppShortcut,
                             sidebar: settings.sidebarShortcut, search: settings.activeSearchShortcut,
                             groupMode: settings.groupModeShortcut, switcherGroupsEnabled: settings.switcherGroupsEnabled)
+    }
+
+    private var switcherOrder: [String]? {
+        settings.switcherUsesSidebarOrder ? groupStore.orderedWindowIDs : nil
     }
 
     private var groupAssignments: [String: String]? {
@@ -287,7 +300,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         session = SwitcherSession(windows: windowService.windows, processID: pid,
                                   allSpaces: settings.showWindowsFromAllDesktops,
                                   assignments: groupAssignments, startsInGroupMode: settings.startsInGroupMode,
-                                  focusedID: windowService.focusedWindowID, reverse: reverse)
+                                  focusedID: windowService.focusedWindowID, reverse: reverse, savedOrder: switcherOrder)
         guard session != nil else { finishSwitcher(activating: nil); return }
         switcherAnchorDisplayID = nil
         if searchSession { startSearchDismissal() }
@@ -302,7 +315,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async { self?.dismissSearchSession(sessionID) }
         }) { searchDismissMonitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            if !(event.window is SwitcherPanel) {
+            if !(event.window is SwitcherPanel), self?.switcherEditor.sourceID == nil {
                 DispatchQueue.main.async { self?.dismissSearchSession(sessionID) }
             }
             return event
@@ -315,7 +328,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func dismissSearchSession(_ sessionID: UUID) {
-        guard searchSessionID == sessionID else { return }
+        guard searchSessionID == sessionID, switcherEditor.sourceID == nil else { return }
         finishSwitcher(activating: nil)
     }
 
@@ -330,9 +343,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func refreshVisibleSwitcher() {
-        guard session != nil else { return }
+        guard session != nil, switcherEditor.sourceID == nil else { return }
         guard session?.refresh(windows: windowService.windows, allSpaces: settings.showWindowsFromAllDesktops,
-                               assignments: groupAssignments) == true else {
+                               assignments: groupAssignments, savedOrder: switcherOrder) == true else {
             finishSwitcher(activating: nil)
             return
         }
@@ -367,7 +380,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateSwitchers(resetHover: Bool = false) {
-        guard let session else { return }
+        guard let session, switcherEditor.sourceID == nil else { return }
         let scope = switcherGroupScope(session)
         let targets = switcherTargetDisplayIDs()
         for (id, panel) in switchers {
@@ -376,7 +389,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.update(results: session.results, selectedIndex: session.selectedIndex, resetHover: resetHover || !isPresented,
                          groupBySpace: settings.showWindowsFromAllDesktops,
                          query: session.query, totalWindowCount: session.windowCount, language: settings.language,
-                         searchFocused: searchSessionID != nil, scope: scope)
+                         searchFocused: searchSessionID != nil, scope: scope, previewMode: settings.switcherPreviewMode)
             if !isPresented { panel.present() }
         }
     }
@@ -399,6 +412,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func finishSwitcher(activating id: String?) {
         stopSearchDismissal()
         session = nil
+        switcherEditor.finish()
         shortcuts.resetState()
         switchers.values.forEach { $0.hideSwitcher() }
         switcherAnchorDisplayID = nil

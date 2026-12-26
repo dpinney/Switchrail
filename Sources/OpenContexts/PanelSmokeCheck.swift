@@ -58,7 +58,15 @@ enum PanelSmokeCheck {
         guard sidebar.smokeRowOrder == ["g:\(GroupStore.ungroupedID)", "w:smoke-0"] else {
             return fail("obsolete app row remained after drag")
         }
-        let area = screen.visibleFrame
+        let area = SidebarPanel.usableArea(frame: screen.frame, visible: screen.visibleFrame)
+        let secondary = NSRect(x: -1440, y: -80, width: 1440, height: 900)
+        let thinStrip = NSRect(x: -1439, y: -78, width: 1438, height: 870)
+        let dock = NSRect(x: -1440, y: -15, width: 1440, height: 807)
+        guard SidebarPanel.usableArea(frame: secondary, visible: thinStrip)
+                == NSRect(x: -1440, y: -80, width: 1440, height: 872),
+              SidebarPanel.usableArea(frame: secondary, visible: dock) == dock else {
+            return fail("edge targets lost the screen edge or covered the Dock")
+        }
         var measuredHeights: [Int: CGFloat] = [:]
         for count in [0, 1, 3] {
             sidebar.update(groups: groups,
@@ -629,6 +637,10 @@ enum PanelSmokeCheck {
         }
         sidebar.smokeEndDrag()
 
+        guard checkSwitcherEditing(Array(windows.prefix(3))) else {
+            sidebar.close()
+            return fail("switcher order, pin, or group membership mismatch")
+        }
         let switcherWindows = windows
         let switcherResults = WindowSearch.filter(switcherWindows, query: "")
         var selectedIDs: [String] = []
@@ -807,10 +819,54 @@ enum PanelSmokeCheck {
             sidebar.close()
             return fail("switcher showed group controls or labels with groups disabled")
         }
+        // Synthetic windows have no compositor IDs. These checks must never request capture access.
+        for mode in [WindowPreviewMode.snapshot, .live] {
+            switcher.update(results: Array(switcherResults.prefix(3)), selectedIndex: 1, previewMode: mode)
+            sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
+                           alwaysVisible: true, fullscreen: false, position: .right, previewMode: mode)
+            guard switcher.smokePreviewLayoutIsValid, sidebar.smokeEdgeTargetsAreValid,
+                  sidebar.smokeNaturalContentHeight == 82 else {
+                return fail("preview hit regions or no-permission fallback failed")
+            }
+        }
         switcher.hideSwitcher()
         switcher.close()
         sidebar.close()
         return valid ? true : fail("switcher layout mismatch: \(switcher.smokeLayoutDescription)")
+    }
+
+    private static func checkSwitcherEditing(_ windows: [WindowInfo]) -> Bool {
+        let id = "OpenContexts-tests-" + UUID().uuidString
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        guard let defaults = UserDefaults(suiteName: id) else { return false }
+        defer {
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = GroupStore(fileURL: folder.appendingPathComponent("test.json"))
+        store.reconcile(windows)
+        let settings = AppSettings(defaults: defaults)
+        settings.setSwitcherGroupsEnabled(true)
+        let editor = SwitcherEditor(store: store, settings: settings, onBegin: { _ in }, onEnd: {})
+        editor.begin(windows[2].id)
+        editor.drop(on: windows[0].id, after: false)
+        editor.finish()
+        guard settings.switcherUsesSidebarOrder,
+              store.orderedWindowIDs == [windows[2].id, windows[0].id, windows[1].id] else { return false }
+        editor.begin(windows[2].id)
+        editor.drop(on: windows[0].id, after: true)
+        editor.finish()
+        guard store.orderedWindowIDs == [windows[0].id, windows[2].id, windows[1].id] else { return false }
+        store.createGroup(name: "Work")
+        let menu = editor.menu(for: windows[2].id)
+        menu.performActionForItem(at: 0)
+        guard store.isPinned(id: windows[2].id), let groups = menu.items[1].submenu else { return false }
+        groups.performActionForItem(at: 1)
+        editor.begin(windows[2].id)
+        defer { editor.finish() }
+        return !editor.canDrop(on: windows[0].id)
+            && store.groupIDsByWindowID[windows[2].id] == store.groups.last?.id
+            && store.isPinned(id: windows[2].id)
     }
 
     private static func edgeFrame(_ frame: NSRect, in area: NSRect,

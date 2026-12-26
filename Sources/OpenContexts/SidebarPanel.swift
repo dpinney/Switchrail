@@ -52,6 +52,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var renderedWindows: [String: [WindowInfo]] = [:]
     private var renderedPosition: SidebarPosition = .right
     private var renderedItemDisplayMode: SidebarItemDisplayMode = .iconAndTitle
+    private var previewMode: WindowPreviewMode = .off
     private var renderedLanguage: AppLanguage = .system
     private var naturalContentHeight: CGFloat = 52
     private var naturalContentWidth: CGFloat = 52
@@ -80,6 +81,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let position: SidebarPosition
         let itemDisplayMode: SidebarItemDisplayMode
         let language: AppLanguage
+        let previewMode: WindowPreviewMode
     }
 
     private enum SidebarDrop: Equatable {
@@ -183,6 +185,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         hoverTimer?.invalidate()
         hoverTimer = nil
         cancelIconRetries()
+        WindowPreviewView.endReveal(in: self)
         super.close()
     }
 
@@ -194,7 +197,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 sidebarWidth: CGFloat = CGFloat(AppSettings.defaultSidebarWidth),
                 position: SidebarPosition = .right,
                 itemDisplayMode: SidebarItemDisplayMode = .iconAndTitle,
-                language: AppLanguage = .system) {
+                language: AppLanguage = .system, previewMode: WindowPreviewMode = .off) {
         let presentationChanged = self.alwaysVisible != alwaysVisible || self.fullscreen != fullscreen
             || self.enabled != enabled || self.verticalAlignment != verticalAlignment
             || self.sidebarWidth != sidebarWidth
@@ -219,7 +222,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                                  verticalAlignment: verticalAlignment,
                                                  sidebarWidth: sidebarWidth,
                                                  position: position, itemDisplayMode: itemDisplayMode,
-                                                 language: language)
+                                                 language: language, previewMode: previewMode)
             layoutPanel()
             return
         }
@@ -234,7 +237,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         self.itemDisplayMode = itemDisplayMode
         self.language = language
         let positionChanged = renderedPosition != position
-        let displayModeChanged = renderedItemDisplayMode != itemDisplayMode
+        let displayModeChanged = renderedItemDisplayMode != itemDisplayMode || self.previewMode != previewMode
+        self.previewMode = previewMode
         let languageChanged = renderedLanguage != language
         if positionChanged || displayModeChanged || widthChanged {
             renderedPosition = position
@@ -319,6 +323,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     badge: renderedBadges[window.appID],
                     showsTitle: itemDisplayMode == .iconAndTitle,
                     bottom: position == .bottom, appName: window.appName,
+                    previewWindow: window, previewMode: previewMode,
                     style: .window(id: window.id, groupID: group.id),
                     onClick: { [weak self] in self?.onActivate(window.id) },
                     onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
@@ -357,7 +362,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             configureBottomItemWidths()
         } else {
             naturalContentHeight = stack.arrangedSubviews.reduce(CGFloat.zero) { height, view in
-                height + ((view as? SidebarItemView)?.style.isItem == true ? 25 : 32)
+                height + ((view as? SidebarItemView)?.rowHeight ?? 32)
             }
         }
         layoutPanel()
@@ -517,7 +522,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 hoverTimer?.invalidate()
                 hoverTimer = nil
             }
-            if isVisible { orderOut(nil) }
+            if isVisible {
+                orderOut(nil)
+                WindowPreviewView.endReveal(in: self)
+            }
             return
         }
         let frames = sidebarFrames()
@@ -530,13 +538,30 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 orderFrontRegardless()
             }
         } else {
-            if isVisible { orderOut(nil) }
+            if isVisible {
+                orderOut(nil)
+                WindowPreviewView.endReveal(in: self)
+            }
             if !frame.approximatelyEquals(target) { setFrame(target, display: false) }
         }
     }
 
+    // The Dock can leave a thin activation strip even when hidden. Include that
+    // strip in the target, while leaving a visible Dock and the menu bar alone.
+    static func usableArea(frame: NSRect, visible: NSRect) -> NSRect {
+        let left = visible.minX - frame.minX <= 4 ? frame.minX : visible.minX
+        let right = frame.maxX - visible.maxX <= 4 ? frame.maxX : visible.maxX
+        let bottom = visible.minY - frame.minY <= 4 ? frame.minY : visible.minY
+        return NSRect(x: left, y: bottom, width: right - left, height: visible.maxY - bottom)
+    }
+
+    private var displayArea: NSRect {
+        fullscreen ? displayScreen.frame
+            : Self.usableArea(frame: displayScreen.frame, visible: displayScreen.visibleFrame)
+    }
+
     private func sidebarFrames() -> (edge: NSRect, expanded: NSRect) {
-        let area = fullscreen ? displayScreen.frame : displayScreen.visibleFrame
+        let area = displayArea
         let height = min(naturalContentHeight, area.height)
         let y: CGFloat = switch verticalAlignment {
         case .top: area.maxY - height
@@ -613,7 +638,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             alwaysVisible: alwaysVisible, fullscreen: fullscreen,
             enabled: enabled, showUngrouped: showUngrouped, showCreateGroup: showCreateGroup,
             verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth, position: position,
-            itemDisplayMode: itemDisplayMode, language: language
+            itemDisplayMode: itemDisplayMode, language: language, previewMode: previewMode
         )
         self.pendingUpdate = nil
         previewDrop = nil
@@ -626,7 +651,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                showCreateGroup: next.showCreateGroup, verticalAlignment: next.verticalAlignment,
                sidebarWidth: next.sidebarWidth,
                position: next.position, itemDisplayMode: next.itemDisplayMode,
-               language: next.language)
+               language: next.language, previewMode: next.previewMode)
     }
 
     private func restorePreviewOrder() {
@@ -902,7 +927,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private func configureBottomItemWidths() {
         guard position == .bottom else { return }
         NSLayoutConstraint.deactivate(bottomItemWidthConstraints)
-        let area = fullscreen ? displayScreen.frame : displayScreen.visibleFrame
+        let area = displayArea
         let items = sidebarRows.filter { $0.style.isItem }
         let headers = stack.arrangedSubviews.filter { ($0 as? SidebarItemView)?.style.isItem != true }
         let layout = BottomBarLayout(available: area.width,
@@ -1289,7 +1314,9 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private let titleLabel: NSTextField
     private weak var iconView: NSImageView?
     private weak var badgeLabel: NSTextField?
+    let rowHeight: CGFloat
     private let bottom: Bool
+    private var preview: WindowPreviewView?
     private let highlight = NSView()
     private let fullTitle: String
     private var appLabel: NSTextField?
@@ -1314,8 +1341,11 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     init(title: String, icon: NSImage? = nil, iconKey: String? = nil,
          badgeKey: String? = nil, badge: String? = nil,
          showsTitle: Bool = true, bottom: Bool = false, appName: String? = nil,
+         previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off,
          style: Style, onClick: (() -> Void)?,
          onDraggingChanged: @escaping (Bool) -> Void = { _ in }) {
+        let hasPreview = previewMode != .off && previewWindow != nil
+        rowHeight = bottom ? 44 : (hasPreview ? (showsTitle ? 50 : 36) : (style.isItem ? 25 : 32))
         self.style = style
         self.iconKey = iconKey
         self.badgeKey = badgeKey
@@ -1381,6 +1411,20 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             iconView = imageView
             imageView.translatesAutoresizingMaskIntoConstraints = false
             addSubview(imageView)
+            if let previewWindow, hasPreview {
+                let thumbnail = WindowPreviewView(window: previewWindow, mode: previewMode, fallback: icon)
+                thumbnail.translatesAutoresizingMaskIntoConstraints = false
+                thumbnail.setAccessibilityElement(false)
+                addSubview(thumbnail)
+                preview = thumbnail
+                imageView.isHidden = true
+                constraints += [
+                    thumbnail.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
+                    thumbnail.centerYAnchor.constraint(equalTo: imageView.centerYAnchor),
+                    thumbnail.widthAnchor.constraint(equalTo: imageView.widthAnchor),
+                    thumbnail.heightAnchor.constraint(equalTo: imageView.heightAnchor)
+                ]
+            }
             let badgeLabel = BadgeLabel(labelWithString: "")
             self.badgeLabel = badgeLabel
             badgeLabel.alignment = .center
@@ -1398,10 +1442,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             badgeHeightConstraint = height
             badgeTrailingConstraint = trailing
             badgeTopConstraint = top
+            let iconHeight: CGFloat = bottom ? 24 : 18
+            let previewWidth: CGFloat = bottom || !showsTitle ? 30 : 52
+            let previewHeight: CGFloat = bottom || !showsTitle ? 24 : 38
             constraints += [
                 imageView.centerYAnchor.constraint(equalTo: centerYAnchor),
-                imageView.widthAnchor.constraint(equalToConstant: bottom ? 24 : 18),
-                imageView.heightAnchor.constraint(equalToConstant: bottom ? 24 : 18),
+                imageView.widthAnchor.constraint(equalToConstant: hasPreview ? previewWidth : iconHeight),
+                imageView.heightAnchor.constraint(equalToConstant: hasPreview ? previewHeight : iconHeight),
                 trailing,
                 top,
                 width,
@@ -1415,8 +1462,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             titleLeading = start
             constraints.append(start)
         }
-        let height: CGFloat = bottom ? 44 : (style.isItem ? 25 : 32)
-        constraints.append(heightAnchor.constraint(equalToConstant: height))
+        constraints.append(heightAnchor.constraint(equalToConstant: rowHeight))
         NSLayoutConstraint.activate(constraints)
         if style.isItem { showItemTitle(showsTitle) }
         setBadge(badge)
@@ -1426,7 +1472,9 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     override func layout() {
         super.layout()
         // Pad the paint, never the hit area.
-        if style.isItem { highlight.frame = bounds.insetBy(dx: bottom ? 2 : 4, dy: bottom ? 3 : 1) }
+        if style.isItem, bounds.width > 8, bounds.height > 6 {
+            highlight.frame = bounds.insetBy(dx: bottom ? 2 : 4, dy: bottom ? 3 : 1)
+        }
     }
 
     func installCreateButton(_ button: CallbackButton, on edge: SidebarPosition, iconOnly: Bool) {
@@ -1442,6 +1490,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         if edge == .left { titleLeading?.constant = 34 }
         else { titleTrailing?.constant = bottom ? -44 : -34 }
         titleLabel.isHidden = iconOnly
+        titleTrailing?.isActive = !iconOnly
     }
 
     var preferredWidth: CGFloat {
@@ -1450,12 +1499,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             let size = (fullTitle as NSString).size(withAttributes: [.font: font]).width
             return size + (plus == nil ? 18 : 53)
         }
-        return 49 + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
+        return (preview == nil ? 49 : 55) + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
     }
 
     func setCompactHeader(_ compact: Bool) {
         if plus != nil {
             titleLabel.isHidden = compact
+            titleTrailing?.isActive = !compact
         } else {
             titleLabel.stringValue = compact ? String(fullTitle.prefix(2)) : fullTitle
             titleLabel.alignment = compact ? .center : .natural
@@ -1465,6 +1515,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     func showItemTitle(_ show: Bool) {
         showsTitle = show
         titleLabel.isHidden = !show
+        titleTrailing?.isActive = show
         appLabel?.isHidden = !show
         if show {
             iconCenter?.isActive = false
@@ -1491,6 +1542,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
 
     func setIcon(_ icon: NSImage) {
         iconView?.image = icon
+        preview?.setFallback(icon)
     }
 
     func setContextMenu(_ menu: NSMenu) {

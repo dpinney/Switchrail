@@ -22,6 +22,18 @@ extension SwitcherDisplayMode {
     }
 }
 
+enum WindowPreviewMode: String, CaseIterable {
+    case off, snapshot, live
+
+    func title(_ language: AppLanguage) -> String {
+        switch self {
+        case .off: L10n.text("Off", language: language)
+        case .snapshot: L10n.text("Snapshot", language: language)
+        case .live: L10n.text("Live", language: language)
+        }
+    }
+}
+
 enum SidebarVisibilityMode: String, CaseIterable, Identifiable {
     case always
     case hover
@@ -85,6 +97,9 @@ final class AppSettings: ObservableObject {
     @Published private(set) var sidebarItemDisplayMode: SidebarItemDisplayMode
     @Published private(set) var sidebarVerticalAlignment: SidebarVerticalAlignment
     @Published private(set) var sidebarWidth: Double
+    @Published private(set) var sidebarPreviewMode: WindowPreviewMode
+    @Published private(set) var switcherPreviewMode: WindowPreviewMode
+    @Published private(set) var switcherUsesSidebarOrder: Bool
     @Published private(set) var showWindowlessApps: Bool
     @Published private(set) var showUngrouped: Bool
     @Published private(set) var showCreateGroup: Bool
@@ -125,6 +140,9 @@ final class AppSettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        sidebarPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "sidebarPreviewMode") ?? "") ?? .off
+        switcherPreviewMode = WindowPreviewMode(rawValue: defaults.string(forKey: "switcherPreviewMode") ?? "") ?? .off
+        switcherUsesSidebarOrder = defaults.bool(forKey: "switcherUsesSidebarOrder")
         switcherGroupsEnabled = defaults.object(forKey: "switcherGroupsEnabled") as? Bool ?? true
         startsInGroupMode = defaults.bool(forKey: "startsInGroupMode")
         showWindowsFromAllDesktops = defaults.object(forKey: "showWindowsFromAllDesktops") as? Bool ?? false
@@ -188,6 +206,21 @@ final class AppSettings: ObservableObject {
     func setSwitcherDisplayMode(_ mode: SwitcherDisplayMode) {
         switcherDisplayMode = mode
         defaults.set(mode.rawValue, forKey: "switcherDisplayMode")
+    }
+
+    func setSidebarPreviewMode(_ mode: WindowPreviewMode) {
+        sidebarPreviewMode = mode
+        defaults.set(mode.rawValue, forKey: "sidebarPreviewMode")
+    }
+
+    func setSwitcherPreviewMode(_ mode: WindowPreviewMode) {
+        switcherPreviewMode = mode
+        defaults.set(mode.rawValue, forKey: "switcherPreviewMode")
+    }
+
+    func setSwitcherUsesSidebarOrder(_ enabled: Bool) {
+        switcherUsesSidebarOrder = enabled
+        defaults.set(enabled, forKey: "switcherUsesSidebarOrder")
     }
 
     func setSidebarPosition(_ position: SidebarPosition) {
@@ -309,6 +342,20 @@ final class AppSettings: ObservableObject {
         guard let defaults = UserDefaults(suiteName: suite) else { return false }
         defer { defaults.removePersistentDomain(forName: suite) }
         let initial = AppSettings(defaults: defaults)
+        guard initial.sidebarPreviewMode == .off, initial.switcherPreviewMode == .off,
+              !initial.switcherUsesSidebarOrder else { return false }
+        initial.setSidebarPreviewMode(.snapshot)
+        initial.setSwitcherPreviewMode(.live)
+        initial.setSwitcherUsesSidebarOrder(true)
+        let savedViews = AppSettings(defaults: defaults)
+        guard savedViews.sidebarPreviewMode == .snapshot, savedViews.switcherPreviewMode == .live,
+              savedViews.switcherUsesSidebarOrder else { return false }
+        defaults.set("invalid", forKey: "sidebarPreviewMode")
+        defaults.set("invalid", forKey: "switcherPreviewMode")
+        initial.setSwitcherUsesSidebarOrder(false)
+        let fallbackViews = AppSettings(defaults: defaults)
+        guard fallbackViews.sidebarPreviewMode == .off, fallbackViews.switcherPreviewMode == .off,
+              !fallbackViews.switcherUsesSidebarOrder else { return false }
         guard initial.switcherDisplayMode == .allDisplays else { return false }
         for mode in SwitcherDisplayMode.allCases {
             initial.setSwitcherDisplayMode(mode)

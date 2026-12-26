@@ -840,7 +840,8 @@ final class WindowService: ObservableObject {
                         title: title,
                         documentURL: document,
                         processID: application.processID,
-                        space: topology?.space(for: windowID)
+                        space: topology?.space(for: windowID),
+                        windowID: windowID
                     ),
                     windowID: windowID
                 ))

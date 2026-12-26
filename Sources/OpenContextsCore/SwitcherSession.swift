@@ -11,6 +11,7 @@ public struct SwitcherSession {
     public private(set) var groupID: String?
     public private(set) var groupIDs: [String: String] = [:]
     public private(set) var groupCounts: [String: Int] = [:]
+    public private(set) var followsSavedOrder = false
 
     private var sections: [[WindowInfo]] = []
     private var scopedSections: [[WindowInfo]] = []
@@ -22,15 +23,18 @@ public struct SwitcherSession {
 
     public init?(windows: [WindowInfo], processID: Int32?, allSpaces: Bool,
                  assignments: [String: String]?, startsInGroupMode: Bool,
-                 focusedID: String?, reverse: Bool) {
+                 focusedID: String?, reverse: Bool, savedOrder: [String]? = nil) {
         self.processID = processID
-        guard load(windows, allSpaces: allSpaces, assignments: assignments) else { return nil }
+        guard load(windows, allSpaces: allSpaces, assignments: assignments, savedOrder: savedOrder) else { return nil }
         if startsInGroupMode {
             groupID = focusedID.flatMap { groupIDs[$0] }
-                ?? windows.first(where: { groupIDs[$0.id] != nil }).flatMap { groupIDs[$0.id] }
+                ?? sections.joined().first.flatMap { groupIDs[$0.id] }
         }
         updateScope()
-        if reverse {
+        if followsSavedOrder, let focusedIndex = index(of: focusedID) {
+            selectedIndex = focusedIndex
+            step(reverse ? -1 : 1)
+        } else if reverse {
             selectedIndex = results.count - 1
         } else if selectedWindowID == focusedID, results.count > 1 {
             selectedIndex = 1
@@ -39,10 +43,14 @@ public struct SwitcherSession {
 
     /// Returns false when no eligible windows remain, even outside the current group.
     public mutating func refresh(windows: [WindowInfo], allSpaces: Bool,
-                                 assignments: [String: String]?) -> Bool {
+                                 assignments: [String: String]?, savedOrder: [String]? = nil) -> Bool {
         let selected = selectedWindowID
-        let hasWindows = load(windows, allSpaces: allSpaces, assignments: assignments)
-        if let groupID, groupCounts[groupID] == nil { self.groupID = nil }
+        let hasWindows = load(windows, allSpaces: allSpaces, assignments: assignments, savedOrder: savedOrder)
+        if groupID != nil, followsSavedOrder, let selected, let destination = groupIDs[selected] {
+            groupID = destination
+        } else if let groupID, groupCounts[groupID] == nil {
+            self.groupID = nil
+        }
         updateScope()
         selectedIndex = index(of: selected) ?? min(selectedIndex, max(0, results.count - 1))
         return hasWindows
@@ -86,9 +94,20 @@ public struct SwitcherSession {
     }
 
     private mutating func load(_ windows: [WindowInfo], allSpaces: Bool,
-                               assignments: [String: String]?) -> Bool {
+                               assignments: [String: String]?, savedOrder: [String]?) -> Bool {
         let candidates = processID.map { pid in windows.filter { $0.processID == pid } } ?? windows
         sections = WindowSwitcher.sections(candidates, allSpaces: allSpaces)
+        followsSavedOrder = savedOrder != nil
+        if let savedOrder {
+            // Keep desktop headings intact. Unranked windows retain their relative order at the end.
+            let ranks = Dictionary(savedOrder.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+            var seen = Set<String>()
+            sections = sections.map { section in
+                section.filter { seen.insert($0.id).inserted }.sorted {
+                    ranks[$0.id, default: .max] < ranks[$1.id, default: .max]
+                }
+            }
+        }
         groupIDs = [:]
         groupCounts = [:]
         if let assignments {
