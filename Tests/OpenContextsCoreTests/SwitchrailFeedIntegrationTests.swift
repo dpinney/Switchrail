@@ -1,5 +1,5 @@
 import Foundation
-import OpenContextsCore
+@testable import OpenContextsCore
 import XCTest
 
 final class SwitchrailFeedIntegrationTests: XCTestCase {
@@ -12,11 +12,13 @@ final class SwitchrailFeedIntegrationTests: XCTestCase {
         let manifest = root.appendingPathComponent("updates/stable.json")
         let expected = try SwitchrailRelease.validate(Data(contentsOf: manifest))
         let release = try await liveRelease(matching: expected)
+        print("Verified Switchrail \(release.version) against build \(release.runID)")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
         let archive = try await release.download(to: folder)
+        print("Verified the public ZIP (\(release.size) bytes) against the release digest")
         let unpacked = folder.appendingPathComponent("unpacked")
         let app = unpacked.appendingPathComponent("Switchrail.app")
 
@@ -35,12 +37,39 @@ final class SwitchrailFeedIntegrationTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: helper), source)
     }
 
+    // Run directly against GitHub by default. Shared CI Mac addresses can hit
+    // API limits, so CI fetches only the two JSON records on its Linux runner.
+    private func discover(_ expected: SwitchrailRelease) async throws -> SwitchrailRelease? {
+        guard let path = ProcessInfo.processInfo.environment["SWITCHRAIL_BUILD_RECORDS"] else {
+            return try await SwitchrailRelease.check(currentVersion: "0.0.0")
+        }
+        let folder = URL(fileURLWithPath: path)
+        let runURL = "https://api.github.com/repos/dpinney/Switchrail/actions/runs/\(expected.runID)"
+        let run = try Data(contentsOf: folder.appendingPathComponent("run.json"))
+        let record = try XCTUnwrap(try JSONSerialization.jsonObject(with: run) as? [String: Any])
+        let attempt = try XCTUnwrap(record["run_attempt"] as? Int)
+        let jobs = try Data(contentsOf: folder.appendingPathComponent("jobs.json"))
+        return try await SwitchrailRelease.check(currentVersion: "0.0.0") { url, limit in
+            guard url.host == "api.github.com" else {
+                return try await SwitchrailRelease.GitHub.fetch(url, limit: limit)
+            }
+            let data: Data
+            switch url.absoluteString {
+            case runURL: data = run
+            case runURL + "/attempts/\(attempt)/jobs": data = jobs
+            default: throw VerificationError.feedMismatch
+            }
+            guard data.count <= limit else { throw VerificationError.feedMismatch }
+            return data
+        }
+    }
+
     private func liveRelease(matching expected: SwitchrailRelease) async throws -> SwitchrailRelease {
         // raw.githubusercontent.com may still be serving the previous main for a few minutes.
         for delay in [0, 5, 15, 30, 60, 90, 120] {
             try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
             do {
-                if let live = try await SwitchrailRelease.check(currentVersion: "0.0.0"),
+                if let live = try await discover(expected),
                    live.version == expected.version, live.sha256 == expected.sha256,
                    live.commit == expected.commit, live.size == expected.size, live.runID == expected.runID {
                     return live
