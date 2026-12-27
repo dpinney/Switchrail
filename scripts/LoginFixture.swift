@@ -34,7 +34,7 @@ struct LoginFixture {
             print("read list count", entries.count, item.status)
         }
         readList()
-        guard let entry = LSSharedFileListInsertItemURL(list, bottom, nil, nil, url as CFURL, nil, nil)?.takeRetainedValue() else { print("could not add"); return }
+        guard let entry = LSSharedFileListInsertItemURL(list, bottom, nil, nil, url as CFURL, nil, nil) else { print("could not add"); return }
         print("added session item")
         readList()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
