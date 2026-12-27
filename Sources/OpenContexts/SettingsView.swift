@@ -808,16 +808,20 @@ struct SidebarWidthSlider: NSViewRepresentable {
                   let cell = slider.cell as? NSSliderCell else { return false }
             slider.cacheDisplay(in: slider.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsWide) / slider.bounds.width
-            func blueCenter(at x: CGFloat) -> Double? {
+            func accentCenter(at x: CGFloat) -> Double? {
                 let rows = (0..<bitmap.pixelsHigh).filter { y in
                     guard let color = bitmap.colorAt(x: Int(x * scale), y: y)?.usingColorSpace(.sRGB) else { return false }
-                    return color.blueComponent > 0.8 && color.redComponent < 0.5 && color.greenComponent < 0.75
+                    // Match the rendered accent in sRGB, allowing for edge antialiasing.
+                    return color.alphaComponent >= 0.5
+                        && abs(color.redComponent - appAccentColor.redComponent) < 0.15
+                        && abs(color.greenComponent - appAccentColor.greenComponent) < 0.15
+                        && abs(color.blueComponent - appAccentColor.blueComponent) < 0.15
                 }
                 guard let first = rows.first, let last = rows.last else { return nil }
                 return Double(first + last) / 2
             }
-            guard let trackCenter = blueCenter(at: 30),
-                  let knobCenter = blueCenter(at: cell.knobRect(flipped: slider.isFlipped).midX),
+            guard let trackCenter = accentCenter(at: 30),
+                  let knobCenter = accentCenter(at: cell.knobRect(flipped: slider.isFlipped).midX),
                   abs(trackCenter - knobCenter) <= 1 else { return false }
         }
         return true

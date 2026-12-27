@@ -2188,10 +2188,16 @@ private final class SidebarItemView: NSView, NSDraggingSource {
 
     fileprivate var smokeKeyboardPaintIsValid: Bool {
         guard isKeyboardTarget, let layer = highlight.layer else { return false }
-        return (layer.backgroundColor?.alpha ?? 0) >= 0.95
-            && layer.cornerCurve == .continuous && layer.cornerRadius == SidebarPaint.selectionRadius(height: rowHeight)
-            && titleLabel.textColor == .white && activityMark.isHidden
-            && highlight.frame == SidebarPaint.selectionRect(in: bounds, bottom: bottom)
+        layoutSubtreeIfNeeded()
+        let expected = SidebarPaint.selectionRect(in: bounds, bottom: bottom)
+        guard (layer.backgroundColor?.alpha ?? 0) >= 0.95,
+              layer.cornerCurve == .continuous, layer.cornerRadius == SidebarPaint.selectionRadius(height: rowHeight),
+              titleLabel.textColor == .white, activityMark.isHidden,
+              highlight.frame.approximatelyEquals(expected) else {
+            print("Selection paint mismatch: frame=\(highlight.frame), expected=\(expected), radius=\(layer.cornerRadius), alpha=\(String(describing: layer.backgroundColor?.alpha))")
+            return false
+        }
+        return true
     }
 
     fileprivate var smokeHoverAppearanceIsValid: Bool {
