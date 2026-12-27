@@ -5,16 +5,19 @@ import QuartzCore
 @MainActor
 enum PanelSmokeCheck {
     static func run() -> Bool {
+        NSLog("Starting AppKit checks")
         _ = NSApplication.shared
         guard SidebarKey.selfCheck(), WindowCommand.selfCheck(), NewWindowCommand.selfCheck() else { return fail("sidebar command routing") }
         guard SwitchrailIcon.selfCheck() else { return fail("invalid app or menu bar icon") }
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }
+        NSLog("Checking shortcut presentation")
         if let reason = AppController.shortcutPresentationFailure() { return fail(reason) }
         guard SidebarWidthSlider.selfCheck() else { return fail("sidebar width slider mismatch") }
         guard SettingsView.selfCheck() else { return fail("settings page layout mismatch") }
 
+        NSLog("Checking sidebar actions")
         var windowMoves: [(String, String, String?)] = []
         var groupMoves: [(String, String?)] = []
         var reopened: [RunningApp] = []
@@ -691,6 +694,7 @@ enum PanelSmokeCheck {
               identities == windows.map({ sidebar.smokeWindowIdentity($0.id) }) else {
             return fail("Tab rebuilt unified sidebar rows")
         }
+        NSLog("Finished sidebar actions")
         print("Sidebar: 200 windows, 20 selection steps, all row identities preserved")
         sidebar.setSwitching(false)
         for mode in [WindowPreviewMode.snapshot, .live] {

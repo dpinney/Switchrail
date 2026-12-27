@@ -65,7 +65,6 @@ struct SettingsView: View {
                     .padding(30)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .id(page)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
@@ -569,6 +568,7 @@ struct SettingsView: View {
             (view as? NSSlider).map { [$0] } ?? view.subviews.flatMap { sliders(in: $0) }
         }
         for page in SettingsPage.allCases {
+            NSLog("Checking settings page %@", page.rawValue)
             for position in SidebarPosition.allCases {
                 settings.setSidebarPosition(position)
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
@@ -592,7 +592,8 @@ struct SettingsView: View {
 
 @MainActor
 private struct UpdateSettings: View {
-    private static let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    private static let icon = Bundle.main.url(forResource: "Switchrail", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) }
     private let language: AppLanguage
     @ObservedObject private var updater = SwitchrailUpdater.shared
 
@@ -601,9 +602,11 @@ private struct UpdateSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
-                Image(nsImage: Self.icon)
-                    .resizable().frame(width: 56, height: 56)
-                    .accessibilityHidden(true)
+                if let icon = Self.icon {
+                    Image(nsImage: icon)
+                        .resizable().frame(width: 56, height: 56)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: "Switchrail").font(.title2).bold()
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
@@ -627,7 +630,7 @@ private struct UpdateSettings: View {
                 } else if updater.isBusy {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
                 }
-                Text(verbatim: updater.status).textSelection(.enabled)
+                Text(verbatim: updater.status)
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
@@ -640,11 +643,12 @@ private struct UpdateSettings: View {
                 Text(L10n.text("Switchrail trusts releases from dpinney/Switchrail on GitHub. Your Mac signs each update with the same key in Keychain.", language: language))
                     .foregroundStyle(.secondary)
                 if let releases = URL(string: "https://github.com/dpinney/Switchrail/releases") {
-                    Link(L10n.text("View releases on GitHub", language: language), destination: releases)
+                    Button(L10n.text("View releases on GitHub", language: language)) {
+                        NSWorkspace.shared.open(releases)
+                    }.buttonStyle(.link)
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

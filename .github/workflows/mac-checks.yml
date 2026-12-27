@@ -49,7 +49,46 @@ jobs:
         run: |
           ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
           bash scripts/test-update-restart.sh
+  universal:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Select the macOS 26 SDK
+        run: |
+          xc=/Applications/Xcode_26.3.app
+          if [[ ! -d "$xc" ]]; then
+            for choice in /Applications/Xcode_26.*.app; do xc="$choice"; done
+          fi
+          test -d "$xc/Contents/Developer"
+          echo "DEVELOPER_DIR=$xc/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Test and build for Apple silicon and Intel
+        run: |
+          xcodebuild -version
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
+          swift test
+          APP_ARCH=universal SIGNING_MODE=adhoc bash scripts/build-app.sh
+          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - name: Preserve this exact universal bundle for macOS 26
+        id: package
+        run: |
+          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
+          echo "archive=$(shasum -a 256 dist/Switchrail.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: universal-test-bundle
+          path: dist/Switchrail.zip
+          if-no-files-found: error
+          retention-days: 1
   check:
+    needs: universal
+    permissions:
+      actions: read
+      contents: read
     outputs:
       version: ${{ steps.release.outputs.version }}
       sha256: ${{ steps.release.outputs.sha256 }}
@@ -60,10 +99,15 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Run unit tests
-        run: swift test
-      - name: Build and verify the app
-        run: APP_ARCH=universal SIGNING_MODE=adhoc bash scripts/build-app.sh
+      - name: Check the same binary on macOS 26
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.universal.outputs.archive }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name universal-test-bundle --dir dist
+          echo "$EXPECTED  dist/Switchrail.zip" | shasum -a 256 --check
+          ditto -x -k dist/Switchrail.zip dist
+          dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
       - name: Verify the signed Switchrail bundle and icon sizes
         run: |
           codesign --verify --strict dist/Switchrail.app
@@ -76,9 +120,23 @@ jobs:
             done
           done
       - name: Check panels in AppKit
-        run: dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
-      - name: Preserve the app bundle and framework links
-        run: ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
+        run: |
+          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check &
+          app=$!
+          for tick in {1..120}; do
+            if ! kill -0 "$app" 2>/dev/null; then break; fi
+            if [[ "$tick" == 30 || "$tick" == 100 ]]; then
+              sample "$app" 2 10 -file "$RUNNER_TEMP/panels.txt" || true
+              awk '/Call graph:/{n=55} n>0 {print; n--}' "$RUNNER_TEMP/panels.txt" || true
+            fi
+            sleep 5
+          done
+          if kill -0 "$app" 2>/dev/null; then
+            kill "$app"
+            echo "AppKit smoke check exceeded ten minutes." >&2
+            exit 1
+          fi
+          wait "$app"
       - name: Test local signing and package the installer
         run: |
           bash scripts/test-sign-locally.sh dist/Switchrail.zip
