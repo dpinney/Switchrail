@@ -3,13 +3,42 @@ name: Verify public Switchrail update
 on:
   push:
     branches: [main]
-    paths: ['updates/stable.json']
+    paths: ['updates/stable.json', '.github/workflows/update-smoke.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  public-metadata:
+    if: github.repository == 'dpinney/Switchrail' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Diagnose public channel and API availability without credentials
+        shell: bash
+        run: |
+          set -eu
+          runID="$(jq -er '.runID | numbers' updates/stable.json)"
+          run="https://api.github.com/repos/dpinney/Switchrail/actions/runs/$runID"
+          probe() {
+            echo "$1"
+            curl -sS --max-time 25 -A Switchrail-Updater -D headers -o body "$1"
+            grep -iE '^(HTTP/|X-RateLimit-(Remaining|Reset|Limit)|Content-Length|Content-Type):?' headers
+            jq -c '{message,version,path,head_branch,run_attempt,conclusion,repository:.repository.full_name,id:.repository.id,jobs:[.jobs[]?.name]}' body || true
+          }
+          probe https://raw.githubusercontent.com/dpinney/Switchrail/main/updates/stable.json
+          probe "$run"
+          attempt="$(jq -r '.run_attempt // 1' body)"
+          probe "$run/attempts/$attempt/jobs"
+          probe "$run/jobs"
   verify:
     if: github.repository == 'dpinney/Switchrail' && github.ref == 'refs/heads/main'
     runs-on: macos-15-intel
