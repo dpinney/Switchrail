@@ -1,7 +1,7 @@
 {
-  "version": "0.12.2",
-  "sha256": "cffc1540389a978816ee8d1d239e4eba21988cc634ce604c73ece3c26d19ec93",
-  "size": 3237444,
-  "commit": "92c0f333da2c55fe3f4c1fba27de28c74039eb69",
-  "runID": 52062095592
+  "version": "1.0.0",
+  "sha256": "0d759ce27c1768384fb6efb3e109ade7e8ceb4497a44fc6da131da99cc012007",
+  "size": 3268203,
+  "commit": "aa0242cd8ee95a20008f862324941c0b4bf135fd",
+  "runID": 52127613709
 }
