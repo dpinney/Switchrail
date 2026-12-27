@@ -56,6 +56,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.setIncludeAllSpaces(settings.showWindowsFromAllDesktops)
         windowService.start()
         if !windowService.hasAccessibility || !shortcuts.isRunning || groupStore.isReadOnly { showSettings() }
+        #if !SWITCHRAIL_STANDALONE
         SwitchrailUpdater.shared.start(
             language: { [weak self] in self?.settings.language ?? .system },
             canRestart: { [weak self] automatic in
@@ -72,6 +73,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             save: { [weak self] in self?.groupStore.prepareToQuit() == true }
         )
+        #endif
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -704,7 +706,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         addAction("Restart Shortcuts", #selector(restartShortcuts))
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
+        #if !SWITCHRAIL_STANDALONE
         addAction("Check for Updates…", #selector(checkForUpdates))
+        #endif
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
                      action: #selector(showBuilds), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.text("Accessibility Settings…", language: settings.language), action: #selector(requestAccessibility), keyEquivalent: "")

@@ -13,6 +13,11 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     case shortcuts = "Shortcuts"
     case updates = "Updates"
 
+    #if SWITCHRAIL_STANDALONE
+    // Apple archives do not use the local signing helper.
+    static let allCases: [SettingsPage] = [.general, .sidebar, .shortcuts]
+    #endif
+
     var id: String { rawValue }
     var symbol: String {
         switch self {

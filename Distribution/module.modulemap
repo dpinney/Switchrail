@@ -1,0 +1,4 @@
+module SwitchrailLoginItems {
+    header "../Sources/SwitchrailLoginItems/include/SwitchrailLoginItems.h"
+    export *
+}

@@ -24,6 +24,9 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
 enum L10n {
     private static let resources: Bundle? = {
+        #if SWITCHRAIL_STANDALONE
+        return Bundle.main
+        #else
         if let executable = Bundle.main.executableURL {
             let macOS = executable.deletingLastPathComponent()
             let contents = macOS.deletingLastPathComponent()
@@ -33,6 +36,7 @@ enum L10n {
             }
         }
         return Bundle.module
+        #endif
     }()
 
     static func text(_ key: String, language: AppLanguage) -> String {

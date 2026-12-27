@@ -1,0 +1,33 @@
+name: Standalone Mac archive
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/apple-cloud]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build both architectures without distribution credentials
+        run: |
+          xcodebuild -quiet -project Distribution/Switchrail.xcodeproj -scheme Switchrail \
+            -destination 'generic/platform=macOS' -configuration Release \
+            -archivePath "$RUNNER_TEMP/Switchrail.xcarchive" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' archive
+      - name: Check the app, localizations and window panels
+        env:
+          SWITCHRAIL_SIDEBAR_PROOFS: ${{ runner.temp }}/sidebar
+          CHECK_UI: '1'
+        run: bash Distribution/check-archive.sh "$RUNNER_TEMP/Switchrail.xcarchive"
+      - name: Preserve sidebar screenshots
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: standalone-sidebar
+          path: ${{ runner.temp }}/sidebar/*.png
+          if-no-files-found: error
+          retention-days: 3

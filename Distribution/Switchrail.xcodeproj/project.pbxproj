@@ -1,0 +1,206 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		AA0000000000000000000002 /* UI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "../Sources/OpenContexts";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000003 /* coreSources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "../Sources/OpenContextsCore";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000004 /* login */ = {
+			isa = PBXFileReference;
+			path = "../Sources/SwitchrailLoginItems/SwitchrailLoginItems.c";
+			sourceTree = "<group>";
+			lastKnownFileType = sourcecode.c.c;
+		};
+		AA0000000000000000000005 /* config */ = {
+			isa = PBXFileReference;
+			path = "App.xcconfig";
+			sourceTree = "<group>";
+			lastKnownFileType = text.xcconfig;
+		};
+		AA0000000000000000000006 /* map */ = {
+			isa = PBXFileReference;
+			path = "module.modulemap";
+			sourceTree = "<group>";
+			lastKnownFileType = sourcecode.module-map;
+		};
+		AA0000000000000000000007 /* appFile */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Switchrail.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA0000000000000000000008 /* libFile */ = {
+			isa = PBXFileReference;
+			explicitFileType = archive.ar;
+			includeInIndex = 0;
+			path = libOpenContextsCore.a;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA000000000000000000000A /* root */ = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000002, AA0000000000000000000003, AA0000000000000000000004, AA0000000000000000000006, AA0000000000000000000005, AA0000000000000000000009, );
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000009 /* products */ = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000007, AA0000000000000000000008, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000B /* libLink */ = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000008;
+		};
+		AA000000000000000000000C /* loginBuild */ = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000004;
+		};
+		AA000000000000000000000D /* appSrc */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AA000000000000000000000C, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA000000000000000000000E /* libSrc */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA000000000000000000000F /* frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AA000000000000000000000B, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000010 /* resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000011 /* icon */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Copy Switchrail icon";
+			inputPaths = ("$(SRCROOT)/../assets/AppIcon.icns",);
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Switchrail.icns",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\n/bin/cp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+		AA0000000000000000000014 /* proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000012;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000000000000000000013;
+			remoteInfo = OpenContextsCore;
+		};
+		AA0000000000000000000015 /* dependency */ = {
+			isa = PBXTargetDependency;
+			target = AA0000000000000000000013;
+			targetProxy = AA0000000000000000000014;
+		};
+		AA0000000000000000000001 /* app */ = {
+			isa = PBXNativeTarget;
+			name = Switchrail;
+			productName = Switchrail;
+			productType = "com.apple.product-type.application";
+			productReference = AA0000000000000000000007;
+			buildConfigurationList = AA0000000000000000000016;
+			buildPhases = (AA000000000000000000000D, AA000000000000000000000F, AA0000000000000000000010, AA0000000000000000000011, );
+			buildRules = ();
+			dependencies = (AA0000000000000000000015, );
+			fileSystemSynchronizedGroups = (AA0000000000000000000002, );
+		};
+		AA0000000000000000000013 /* core */ = {
+			isa = PBXNativeTarget;
+			name = OpenContextsCore;
+			productName = OpenContextsCore;
+			productType = "com.apple.product-type.library.static";
+			productReference = AA0000000000000000000008;
+			buildConfigurationList = AA0000000000000000000017;
+			buildPhases = (AA000000000000000000000E, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (AA0000000000000000000003, );
+		};
+		AA0000000000000000000018 /* appDebug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = { };
+			baseConfigurationReference = AA0000000000000000000005;
+		};
+		AA0000000000000000000019 /* appRelease */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = { };
+			baseConfigurationReference = AA0000000000000000000005;
+		};
+		AA0000000000000000000016 /* appList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000018, AA0000000000000000000019, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA000000000000000000001A /* coreDebug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = { PRODUCT_NAME = OpenContextsCore; SKIP_INSTALL = YES; DEFINES_MODULE = YES; };
+		};
+		AA000000000000000000001B /* coreRelease */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = { PRODUCT_NAME = OpenContextsCore; SKIP_INSTALL = YES; DEFINES_MODULE = YES; };
+		};
+		AA0000000000000000000017 /* coreList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA000000000000000000001A, AA000000000000000000001B, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA000000000000000000001C /* projectDebug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = "dwarf"; ONLY_ACTIVE_ARCH = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; };
+		};
+		AA000000000000000000001D /* projectRelease */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; CLANG_ENABLE_MODULES = YES; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; ONLY_ACTIVE_ARCH = NO; ENABLE_USER_SCRIPT_SANDBOXING = YES; };
+		};
+		AA000000000000000000001E /* projectList */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA000000000000000000001C, AA000000000000000000001D, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000012 /* project */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1630; };
+			buildConfigurationList = AA000000000000000000001E;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, es, fr, ja, zh, Base,);
+			mainGroup = AA000000000000000000000A;
+			productRefGroup = AA0000000000000000000009;
+			projectDirPath = "";
+			projectRoot = "";
+			preferredProjectObjectVersion = 77;
+			targets = (AA0000000000000000000001, AA0000000000000000000013, );
+		};
+	};
+	rootObject = AA0000000000000000000012;
+}

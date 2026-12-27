@@ -1,0 +1,17 @@
+PRODUCT_NAME = Switchrail
+PRODUCT_BUNDLE_IDENTIFIER = com.dpinney.Switchrail
+CODE_SIGN_STYLE = Automatic
+ENABLE_HARDENED_RUNTIME = YES
+ENABLE_APP_SANDBOX = NO
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_CFBundleDisplayName = Switchrail
+INFOPLIST_FILE = Info.plist
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
+INFOPLIST_KEY_LSUIElement = YES
+MARKETING_VERSION = 1.0.1
+CURRENT_PROJECT_VERSION = 1
+HEADER_SEARCH_PATHS = $(inherited) "$(SRCROOT)/../Sources/SwitchrailLoginItems/include"
+SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)"
+OTHER_LDFLAGS = $(inherited) -framework CoreServices
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) SWITCHRAIL_STANDALONE
+#include? "Local.xcconfig"
