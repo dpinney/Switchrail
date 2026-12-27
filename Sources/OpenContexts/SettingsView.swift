@@ -95,27 +95,51 @@ struct SettingsView: View {
         }
     }
 
-    private var generalSettings: some View {
-        Group {
-            settingsRow("Startup") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Open at login", language: language), isOn: Binding(
-                        get: { launchAtLogin.state.isOn }, set: launchAtLogin.setEnabled
-                    ))
-                    if launchAtLogin.state.needsApproval {
-                        Text(L10n.text("Allow OpenContexts in System Settings to finish turning this on.", language: language))
-                            .foregroundStyle(.secondary)
-                        Button(L10n.text("Open System Settings", language: language)) {
-                            launchAtLogin.openSystemSettings()
+    private var loginSettings: some View {
+        let state = launchAtLogin.state
+        let failed = state.errorDescription != nil || launchAtLogin.unconfirmed
+        return VStack(alignment: .leading, spacing: 6) {
+            Toggle(L10n.text("Open at login", language: language), isOn: Binding(
+                get: { launchAtLogin.state.isOn }, set: launchAtLogin.setEnabled
+            ))
+            .toggleStyle(.checkbox)
+            .disabled(launchAtLogin.checking || state.needsApproval)
+
+            if launchAtLogin.checking {
+                Text(L10n.text("Checking login status…", language: language)).foregroundStyle(.secondary)
+            } else if state.needsApproval || failed {
+                if state.needsApproval {
+                    Text(L10n.text("Allow OpenContexts in System Settings to finish turning this on.", language: language))
+                } else if MainAppLoginItem.isTranslocated {
+                    Text(L10n.text("Open Switchrail from Applications to change this setting.", language: language))
+                } else {
+                    if let error = state.errorDescription {
+                        Text(L10n.format("Could not change the login setting: %@", error, language: language))
+                    } else {
+                        Text(L10n.text("macOS didn’t confirm the change.", language: language))
+                    }
+                    Text(L10n.text(state.isOn
+                        ? "In Open at Login, select Switchrail and click − to remove it."
+                        : "In Open at Login, click + and choose Switchrail from Applications.", language: language))
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 16) {
+                    Button(L10n.text("Open Login Items", language: language)) { launchAtLogin.openSystemSettings() }
+                    if !state.needsApproval && !MainAppLoginItem.isTranslocated {
+                        Button(L10n.text("Show in Finder", language: language)) {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                     }
-                    if let error = launchAtLogin.state.errorDescription {
-                        Text(L10n.format("Could not change the login setting: %@", error, language: language))
-                            .foregroundStyle(.red)
-                    }
                 }
-                .toggleStyle(.checkbox)
+                .buttonStyle(.link)
             }
+        }
+        .onAppear { launchAtLogin.refresh() }
+    }
+
+    private var generalSettings: some View {
+        Group {
+            settingsRow("Startup") { loginSettings }
             settingsRow("Menu bar") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(L10n.text("Hide menu bar icon", language: language), isOn: Binding(

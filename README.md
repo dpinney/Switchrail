@@ -71,7 +71,7 @@ These AppKit renders use sample titles, simulated window contents and a solid ba
 | All desktops | Enable Settings → General → Show windows from all desktops to group the switcher by desktop. Current desktops appear first in recent order; other desktops follow in desktop order, with windows sorted by app and title |
 | Switcher display | Choose in Settings → General whether the window switcher appears on all displays, only on the primary display, or on the display with the focused window. All displays is the default |
 | Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Switchrail again from Applications or Spotlight to show Settings |
-| Open at login | Turn on Settings → General → Open at login to start Switchrail when you log in. If macOS asks for approval, allow it in System Settings → General → Login Items |
+| Open at login | Turn on Settings → General → Open at login. A checkmark confirms macOS has enabled it. If prompted, click Open Login Items to approve Switchrail in System Settings. |
 | Keyboard commands | While holding the switcher modifier, press `?` for help or Return to keep the sidebar open for group editing. `Esc` dismisses the panel. |
 | Window search | Press `S` or `/` in the switcher, release the modifier and type an app name or title. Press Return to open the selected result. |
 | Search shortcut | Enable and customize the optional `⌥Space` shortcut in Settings → Shortcuts to start a search directly. |

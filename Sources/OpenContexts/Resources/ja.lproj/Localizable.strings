@@ -95,6 +95,12 @@
 "Open at login" = "ログイン時に開く";
 "Allow OpenContexts in System Settings to finish turning this on." = "設定を完了するには、システム設定で Switchrail を許可してください。";
 "Open System Settings" = "システム設定を開く";
+"Open Login Items" = "ログイン項目を開く";
+"In Open at Login, click + and choose Switchrail from Applications." = "「ログイン時に開く」で「+」をクリックし、「アプリケーション」フォルダから Switchrail を選択します。";
+"In Open at Login, select Switchrail and click − to remove it." = "「ログイン時に開く」で Switchrail を選択し、「−」をクリックしてリストから削除します。";
+"Checking login status…" = "ログイン時の起動設定を確認中…";
+"macOS didn’t confirm the change." = "macOS から変更の確認が得られませんでした。";
+"Open Switchrail from Applications to change this setting." = "この設定を変更するには、「アプリケーション」フォルダから Switchrail を開いてください。";
 "Could not change the login setting: %@" = "ログイン時の起動設定を変更できませんでした：%@";
 "Apps Without Windows" = "ウインドウのないアプリ";
 "Show apps without windows" = "ウインドウのないアプリを表示";
