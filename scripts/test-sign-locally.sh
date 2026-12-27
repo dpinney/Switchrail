@@ -48,11 +48,18 @@ if [[ "$archive" == --probe ]]; then
     mkdir -p "$app/Contents/MacOS"
     sed -n '/^<?xml/,/^<\/dict><\/plist>/p' scripts/build-app.sh | sed 's/\$version/1.0.0/g;s/\$build_number/1/g;s/\$sparkle_public_key/test/g' > "$app/Contents/Info.plist"
     sed '/import OpenContextsCore/d' Sources/OpenContexts/LaunchAtLogin.swift > "$root/Controller.swift"
-    xcrun swiftc -parse-as-library -target x86_64-apple-macos13.0 scripts/LoginFixture.swift Sources/OpenContextsCore/LaunchAtLogin.swift "$root/Controller.swift" -o "$app/Contents/MacOS/Switchrail"
+    echo '#include <CoreServices/CoreServices.h>
+    LSSharedFileListItemRef appendLoginItem(LSSharedFileListRef list, CFURLRef app) CF_RETURNS_RETAINED;' > "$root/login.h"
+    echo '#include "login.h"
+    LSSharedFileListItemRef appendLoginItem(LSSharedFileListRef list, CFURLRef app) {
+        return LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast, NULL, NULL, app, NULL, NULL);
+    }' > "$root/login.c"
+    xcrun clang -c "$root/login.c" -o "$root/login.o"
+    xcrun swiftc -import-objc-header "$root/login.h" "$root/login.o" -parse-as-library -target x86_64-apple-macos13.0 scripts/LoginFixture.swift Sources/OpenContextsCore/LaunchAtLogin.swift "$root/Controller.swift" -o "$app/Contents/MacOS/Switchrail"
     codesign -f -s "$fingerprint" --keychain "$test_keychain" "$app"
     open -W -n --stdout "$root/result" --stderr "$root/errors" "$app"
     cat "$root/result" "$root/errors"
-    grep -q finished "$root/result" || { ls "$HOME/Library/Logs/DiagnosticReports/" || true; exit 1; }
+    grep -q finished "$root/result" || { echo "Fixture did not complete"; exit 1; }
     exit 0
 fi
 apps="$root/Test Applications"

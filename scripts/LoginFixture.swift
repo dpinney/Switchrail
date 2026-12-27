@@ -7,6 +7,7 @@ struct LoginFixture {
     @MainActor static func main() {
         setbuf(stdout, nil)
         _ = NSApplication.shared
+        print("refresh bundle", LSRegisterURL(Bundle.main.bundleURL as CFURL, true))
         let item = MainAppLoginItem()
         print("before:", item.status)
         guard item.status != .enabled && item.status != .requiresApproval else { exit(1) }
@@ -36,7 +37,7 @@ struct LoginFixture {
             print("read list count", entries.count, item.status)
         }
         readList()
-        guard let entry = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast.takeUnretainedValue(), nil, nil, url as CFURL, nil, nil) else { print("could not add"); return }
+        guard let entry = appendLoginItem(list, url as CFURL) else { print("could not add"); return }
         print("added session item")
         readList()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
