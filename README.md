@@ -49,16 +49,16 @@ Snapshot refreshes when the panel appears or you start a new switch. Live keeps 
 ## Switchrail in light and dark mode
 
 <p>
-  <img src="docs/screenshots/switchrail-sidebar-light.png" width="208" alt="Light sidebar with a tinted Safari window and a pinned Terminal">
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="228" alt="Light sidebar with app names following the window titles and a pinned Terminal window">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with Field notes selected and the current Safari window marked">
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with an app icon on each preview, Field notes selected and Safari active">
 </p>
 
 The Mac is showing **Grid flexibility** in Safari. Releasing Command would open **Field notes** in Notes. Press M instead to minimize Notes and leave Safari active.
 
 ![Bottom bar showing the shared Ungrouped heading and plus button, application names and an active window marker](docs/screenshots/switchrail-bottom-light.png)
 
-These AppKit renders use sample window titles and a solid background. The glass on your Mac reflects the desktop behind it.
+These AppKit renders use sample titles, simulated window contents and a solid background. The glass on your Mac reflects the desktop behind it.
 
 ## Mac window switcher features
 

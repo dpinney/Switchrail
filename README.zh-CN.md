@@ -29,16 +29,16 @@ Switchrail 是**免费开源的 macOS 窗口切换器**，支持按应用名或�
 ## 浅色与深色模式
 
 <p>
-  <img src="docs/screenshots/switchrail-sidebar-light.png" width="208" alt="浅色应用栏中带标记的 Safari 窗口和已固定的终端窗口">
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="228" alt="浅色应用栏中窗口标题后的应用名称和已固定的终端窗口">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="深色窗口切换器中选中的备忘录窗口">
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="深色窗口切换器中带应用图标的预览和选中的备忘录窗口">
 </p>
 
 当前窗口是 Safari 的「Grid flexibility」。松开 ⌘ 会打开备忘录的「Field notes」，按 M 则最小化该窗口并继续使用 Safari。
 
 ![底部应用栏显示分组、新建按钮和当前窗口标记](docs/screenshots/switchrail-bottom-light.png)
 
-以上图片由 AppKit 使用示例窗口标题和纯色背景生成。实际的半透明效果取决于桌面背景。
+以上图片由 AppKit 使用示例窗口标题、模拟窗口内容和纯色背景生成。实际的半透明效果取决于桌面背景。
 
 ## Mac 窗口切换器功能
 
