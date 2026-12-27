@@ -1,0 +1,29 @@
+name: Test Switchrail restart
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/update-restart.yml'
+      - 'scripts/RestartFixture.swift'
+      - 'scripts/test-update-restart.sh'
+      - 'scripts/sign-locally.sh'
+      - 'Sources/OpenContexts/SwitchrailUpdater.swift'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restart:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build the disposable fixture and test the restart
+        run: |
+          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
+          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
+          bash scripts/test-update-restart.sh
