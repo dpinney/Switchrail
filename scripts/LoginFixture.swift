@@ -27,7 +27,6 @@ struct LoginFixture {
         guard let list = LSSharedFileListCreate(nil, kLSSharedFileListSessionLoginItems.takeUnretainedValue(), nil)?.takeRetainedValue() else { print("cannot get list"); return }
         print("retrieved list")
         let url = Bundle.main.bundleURL
-        let bottom = kLSSharedFileListItemLast?.takeUnretainedValue()
         func readList() {
             guard let entries = LSSharedFileListCopySnapshot(list, nil)?.takeRetainedValue() as? [LSSharedFileListItem] else { print("cannot read list"); return }
             print("read entries", entries.count)
@@ -37,7 +36,7 @@ struct LoginFixture {
             print("read list count", entries.count, item.status)
         }
         readList()
-        guard let entry = LSSharedFileListInsertItemURL(list, bottom, nil, nil, url as CFURL, nil, nil) else { print("could not add"); return }
+        guard let entry = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast.takeUnretainedValue(), nil, nil, url as CFURL, nil, nil) else { print("could not add"); return }
         print("added session item")
         readList()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
