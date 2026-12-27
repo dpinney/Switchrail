@@ -43,18 +43,28 @@ if [[ "$archive" == --probe ]]; then
     verify_signer "$root/Switchrail" "$fingerprint" "$rule"
     echo "Verified a dedicated Keychain identity."
     [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
-    app="$HOME/Applications/Switchrail.app"
+    app="/Applications/Switchrail.app"
     [[ ! -e "$app" ]]
     mkdir -p "$app/Contents/MacOS"
-    sed -n '/^<?xml/,/^<\/dict><\/plist>/p' scripts/build-app.sh | sed 's/\$version/1.0.0/g;s/\$build_number/1/g;s/\$sparkle_public_key/test/g' > "$app/Contents/Info.plist"
+    sed -n '/^<?xml/,/^<\/dict><\/plist>/p' scripts/build-app.sh | sed 's/\$version/1.0.1/g;s/\$build_number/1/g;s/\$sparkle_public_key/test/g' > "$app/Contents/Info.plist"
     sed -e '/import OpenContextsCore/d' -e '/import SwitchrailLoginItems/d' Sources/OpenContexts/LaunchAtLogin.swift > "$root/Controller.swift"
     items="$PWD/Sources/SwitchrailLoginItems"
     xcrun clang -mmacosx-version-min=13.0 -I "$items/include" -c "$items/SwitchrailLoginItems.c" -o "$root/login.o"
     xcrun swiftc -import-objc-header "$items/include/SwitchrailLoginItems.h" "$root/login.o" -parse-as-library -target x86_64-apple-macos13.0 scripts/LoginFixture.swift Sources/OpenContextsCore/LaunchAtLogin.swift "$root/Controller.swift" -o "$app/Contents/MacOS/Switchrail"
     codesign -f -s "$fingerprint" --keychain "$test_keychain" "$app"
-    open -W -n --stdout "$root/result" --stderr "$root/errors" "$app"
-    cat "$root/result" "$root/errors"
-    grep -q finished "$root/result" || { echo "Fixture did not complete"; exit 1; }
+    run_login_test() {
+        open -W -n --stdout "$root/$1.result" --stderr "$root/$1.errors" "$app" --args "$1"
+        cat "$root/$1.result" "$root/$1.errors"
+        grep -q finished "$root/$1.result" || { echo "Fixture did not complete $1"; exit 1; }
+    }
+    run_login_test deniedOn
+    run_login_test readOn
+    run_login_test normalOff
+    run_login_test readOff
+    run_login_test normalOn
+    run_login_test readAgainOn
+    run_login_test deniedOff
+    run_login_test readAgainOff
     exit 0
 fi
 apps="$root/Test Applications"

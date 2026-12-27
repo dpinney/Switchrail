@@ -69,6 +69,10 @@ public struct LaunchAtLoginState: Equatable, Sendable {
 
     private static func isPermissionFailure(_ error: NSError) -> Bool {
         let domains = [NSPOSIXErrorDomain, "SMAppServiceErrorDomain", "SMErrorDomain"]
-        return domains.contains(error.domain) && error.code == Int(POSIXError.Code.EPERM.rawValue)
+        let denied = Int(POSIXError.Code.EPERM.rawValue)
+        if domains.contains(error.domain), error.code == denied { return true }
+        // Service Management may wrap the POSIX error in a framework error.
+        guard let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+        return cause.domain == NSPOSIXErrorDomain && cause.code == denied
     }
 }

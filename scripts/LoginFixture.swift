@@ -20,23 +20,24 @@ struct LoginFixture {
     @MainActor static func main() {
         setbuf(stdout, nil)
         _ = NSApplication.shared
+        let request = CommandLine.arguments.last!
         let fake = Denied()
-        print("start", fake.status, Bundle.main.bundleURL.path)
-        guard !LaunchAtLoginState(status: fake.status).isRegistered else { exit(2) }
-        defer { _ = fake.real.setSessionLoginItem(false) }
-        for registry in [fake as LoginItemRegistry, fake.real as LoginItemRegistry] {
-            let controller = LaunchAtLoginController(registry: registry)
-            for enabled in [true, true, false, false] {
-                controller.setEnabled(enabled)
-                RunLoop.current.run(until: Date().addingTimeInterval(2.0))
-                controller.refresh()
-                let reopened = LaunchAtLoginController(registry: fake.real)
-                print("request", enabled, "system", fake.status, "state", controller.state, "reopened", reopened.state)
-                guard fake.status == (enabled ? .enabled : fake.status), controller.state.isOn == enabled,
-                      !controller.state.needsApproval, reopened.state.isOn == enabled, !controller.checking,
-                      !controller.unconfirmed, controller.state.errorDescription == nil else { return }
-            }
+        let registry: LoginItemRegistry = request.hasPrefix("denied") ? fake : fake.real
+        let controller = LaunchAtLoginController(registry: registry)
+        let start = controller.state.isOn
+        let enable = request.hasSuffix("On")
+        print("start", request, start, fake.status, Bundle.main.bundleURL.path)
+        if request.hasPrefix("read") {
+            guard start == enable else { return }
+        } else {
+            guard start != enable else { return }
+            controller.setEnabled(enable)
+            RunLoop.current.run(until: Date().addingTimeInterval(2.0))
+            controller.refresh()
         }
+        print("result", request, controller.state, "system", fake.status)
+        guard controller.state.isOn == enable, !controller.state.needsApproval,
+              !controller.checking, !controller.unconfirmed, controller.state.errorDescription == nil else { return }
         print("finished")
     }
 }
