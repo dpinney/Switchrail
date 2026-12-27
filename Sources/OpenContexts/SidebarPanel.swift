@@ -26,7 +26,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private let commandsHint = NSTextField(labelWithString: "")
     private let emptyLabel = NSTextField(labelWithString: "")
     private let materialContent = NSView()
-    private lazy var material = panelSurface(content: materialContent, fallback: .sidebar, radius: 14)
+    private lazy var material = panelSurface(content: materialContent, fallback: .sidebar, radius: SidebarPaint.panelRadius)
     private var materialConstraints: [NSLayoutConstraint] = []
     private weak var createButton: CallbackButton?
     private let stack = SidebarStackView()
@@ -110,7 +110,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
     private var searchWidth: CGFloat { searching || showingEmptyState ? 208 : 0 }
     private var keyboardSelection: SidebarTarget?
-    private let keyboardRing = SidebarFocusRing(frame: .zero)
+    private weak var keyboardView: NSView?
     private var keyboardClickPending = false
     private var keyboardMonitors: [Any] = []
 
@@ -170,7 +170,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         hidesOnDeactivate = false
 
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 14
+        effect.layer?.cornerRadius = SidebarPaint.panelRadius
         effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
         effect.translatesAutoresizingMaskIntoConstraints = false
@@ -206,7 +206,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         searchCount.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         searchCount.textColor = .secondaryLabelColor
         searchCount.alignment = .right
-        commandsHint.font = .systemFont(ofSize: 11)
+        commandsHint.font = .systemFont(ofSize: 11, weight: .medium)
         commandsHint.textColor = .secondaryLabelColor
         commandsHint.alignment = .center
         emptyLabel.textColor = .secondaryLabelColor
@@ -218,6 +218,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             materialContent.addSubview(view)
         }
         contentView = rootView
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(accessibilityDisplayChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         let countTrailing = searchCount.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -10)
         countTrailing.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -244,6 +246,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         layoutPanel()
         layoutDocumentView()
         startHoverPolling()
+    }
+
+    @objc private func accessibilityDisplayChanged(_ notification: Notification) {
+        sidebarRows.forEach { $0.updateAppearance() }
     }
 
     override var canBecomeKey: Bool { keyboardActive }
@@ -427,26 +433,30 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     func setKeyboardSelection(_ target: SidebarTarget?) {
         let changed = target != keyboardSelection
         keyboardSelection = target
-        let previous = (keyboardRing.superview as? SidebarItemView)?.preview
-        guard let target, let view = keyboardItems.first(where: { $0.target == target })?.view else {
-            previous?.setPriority(false)
-            keyboardRing.removeFromSuperview()
-            keyboardRing.menu = nil
-            return
+        let next = target.flatMap { target in keyboardItems.first(where: { $0.target == target })?.view }
+        if keyboardView !== next {
+            setKeyboardHighlight(false, on: keyboardView)
+            keyboardView = next
+            setKeyboardHighlight(true, on: next)
         }
-        if keyboardRing.superview !== view {
-            previous?.setPriority(false)
-            keyboardRing.removeFromSuperview()
-            keyboardRing.frame = view.bounds
-            keyboardRing.autoresizingMask = [.width, .height]
-            keyboardRing.menu = view.menu
-            view.addSubview(keyboardRing)
-        }
+        guard let view = next else { return }
         view.scrollToVisible(view.bounds)
         scroll.reflectScrolledClipView(scroll.contentView)
-        (view as? SidebarItemView)?.preview?.setPriority(true)
         if changed, keyboardActive, isKeyWindow {
             NSAccessibility.post(element: view, notification: .focusedUIElementChanged)
+        }
+    }
+
+    private func setKeyboardHighlight(_ active: Bool, on view: NSView?) {
+        if let row = view as? SidebarItemView {
+            row.setKeyboardTarget(active)
+        } else if let button = view as? CallbackButton {
+            // The stand-alone create button remains a native button with a full-size target.
+            button.wantsLayer = true
+            button.layer?.cornerCurve = .continuous
+            button.layer?.cornerRadius = SidebarPaint.selectionRadius(height: button.bounds.height)
+            button.layer?.borderWidth = active ? 2 : 0
+            button.layer?.borderColor = appAccentColor.cgColor
         }
     }
 
@@ -1240,7 +1250,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         // Extend only the material past the attached edge. Its rounded ends must never
         // clip a target or leave a transparent hole at a physical screen corner.
         NSLayoutConstraint.deactivate(materialConstraints)
-        let overhang: CGFloat = centered ? 0 : 14
+        let overhang: CGFloat = centered ? 0 : SidebarPaint.panelRadius
         materialConstraints = [
             material.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: position == .left ? -overhang : 0),
             material.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: position == .right ? overhang : 0),
@@ -1399,7 +1409,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let rect = row.convert(row.bounds, to: rootView)
         let point = rootView.convert(NSPoint(x: rect.midX, y: rect.midY), to: rootView.superview)
         let area = displayArea
-        guard isVisible, !canBecomeKey, isShortcutExpanded, keyboardRing.superview === row,
+        guard isVisible, !canBecomeKey, isShortcutExpanded, keyboardView === row,
               abs(frame.midX - area.midX) <= 1, abs(frame.midY - area.midY) <= 1,
               area.insetBy(dx: -1, dy: -1).contains(frame), !searchQuery.isHidden,
               rootView.bounds.insetBy(dx: -1, dy: -1).contains(rect),
@@ -1407,7 +1417,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
               searchQuery.stringValue == "smoke", searchCount.stringValue == String(windowRows.count),
               abs(rect.height - row.rowHeight * 1.5) <= 1,
               rootView.hitTest(point) === row else {
-            print("Centered zoom mismatch frame=\(frame) screen=\(area) canvas=\(canvas.frame) host=\(layoutHost.frame) queryRect=\(searchIcon.convert(searchIcon.bounds, to: rootView)) rect=\(rect) target=\(row.rowHeight * 1.5) hit=\(String(describing: rootView.hitTest(point))) selected=\(keyboardRing.superview === row) query=\(searchQuery.stringValue) count=\(searchCount.stringValue)")
+            print("Centered zoom mismatch frame=\(frame) screen=\(area) canvas=\(canvas.frame) host=\(layoutHost.frame) queryRect=\(searchIcon.convert(searchIcon.bounds, to: rootView)) rect=\(rect) target=\(row.rowHeight * 1.5) hit=\(String(describing: rootView.hitTest(point))) selected=\(keyboardView === row) query=\(searchQuery.stringValue) count=\(searchCount.stringValue)")
             print(smokeLayoutDescription)
             return false
         }
@@ -1422,14 +1432,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             guard commandsHint.frame.width <= effect.bounds.width - 15, scrollTop.constant == 24 else { return false }
         } else if scrollTop.constant != 0 { return false }
         setKeyboardPresentation(centered: false, scale: 1.25, query: "", matches: 0)
-        guard keyboardRing.superview === row, searchQuery.isHidden, commandsHint.isHidden,
+        guard keyboardView === row, searchQuery.isHidden, commandsHint.isHidden,
               abs(row.convert(row.bounds, to: rootView).height - row.rowHeight * 1.25) <= 1 else {
-            print("Edge zoom mismatch target=\(row.rowHeight * 1.25) actual=\(row.convert(row.bounds, to: rootView)) selected=\(keyboardRing.superview === row) hidden=\(searchQuery.isHidden)")
+            print("Edge zoom mismatch target=\(row.rowHeight * 1.25) actual=\(row.convert(row.bounds, to: rootView)) selected=\(keyboardView === row) hidden=\(searchQuery.isHidden)")
             print(smokeLayoutDescription)
             return false
         }
         setSwitching(false)
-        guard frame.approximatelyEquals(originalFrame), keyboardRing.superview == nil,
+        guard frame.approximatelyEquals(originalFrame), keyboardView == nil,
               smokeRoundedCornersAreValid, !isSwitching, keyboardZoom == 1 else {
             print("Restoration mismatch expected=\(originalFrame) actual=\(frame) corners=\(smokeRoundedCornersAreValid)")
             return false
@@ -1477,15 +1487,16 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         for target in [last, first] {
             setKeyboardSelection(target)
-            guard let view = keyboardRing.superview,
+            guard let view = keyboardView,
                   view === keyboardItems.first(where: { $0.target == target })?.view,
-                  keyboardRing.frame == view.bounds, !keyboardRing.bounds.isEmpty,
-                  keyboardRing.hitTest(.zero) == nil,
+                  !view.bounds.isEmpty,
+                  (view as? SidebarItemView)?.smokeKeyboardPaintIsValid ?? (view.layer?.borderWidth == 2),
                   scroll.contentView.bounds.insetBy(dx: -0.5, dy: -0.5)
                     .contains(view.convert(view.bounds, to: scroll.contentView)) else { return false }
         }
         setKeyboardSelection(nil)
-        guard keyboardRing.superview == nil, smokeSelectedWindowIDs == focused else { return false }
+        guard keyboardView == nil, smokeSelectedWindowIDs == focused,
+              !sidebarRows.contains(where: { $0.isKeyboardTarget }) else { return false }
 
         // Exercise both AppKit delivery paths without taking key status from the test host.
         let savedHandler = onKeyboardEvent
@@ -1816,29 +1827,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 }
 
-/// One overlay follows the keyboard cursor. The current window's selection
-/// continues to update independently and every pixel stays clickable.
-@MainActor
-private final class SidebarFocusRing: NSView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        setAccessibilityElement(false)
-    }
-
-    required init?(coder: NSCoder) { nil }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7)
-        NSColor.windowBackgroundColor.withAlphaComponent(0.9).setStroke()
-        path.lineWidth = 4
-        path.stroke()
-        NSColor.keyboardFocusIndicatorColor.setStroke()
-        path.lineWidth = 2
-        path.stroke()
-    }
-}
-
 @MainActor
 private final class BadgeLabel: NSTextField {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
@@ -1879,6 +1867,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private var bottomPreviewWidth: NSLayoutConstraint?
     private static let titledBottomPreviewWidth: CGFloat = 48
     private let highlight = NSView()
+    private let activityMark = NSView()
+    private(set) var isKeyboardTarget = false
     private let fullTitle: String
     private var appLabel: NSTextField?
     private var iconLeading: NSLayoutConstraint?
@@ -1927,12 +1917,18 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         setAccessibilityLabel(description)
         toolTip = description
 
-        if style.isItem {
-            highlight.wantsLayer = true
-            highlight.layer?.cornerRadius = bottom ? 10 : 7
-            highlight.layer?.cornerCurve = .continuous
-            highlight.setAccessibilityElement(false)
-            addSubview(highlight)
+        // All row states share one continuous shape behind the content. Its
+        // edges stay fixed when focus, selection and pointer hover overlap.
+        highlight.wantsLayer = true
+        highlight.layer?.cornerRadius = SidebarPaint.selectionRadius(height: rowHeight)
+        highlight.layer?.cornerCurve = .continuous
+        highlight.setAccessibilityElement(false)
+        addSubview(highlight)
+        if case .window = style {
+            activityMark.wantsLayer = true
+            activityMark.layer?.cornerRadius = 1.25
+            activityMark.setAccessibilityElement(false)
+            addSubview(activityMark)
         }
         titleLabel.font = switch style {
         case .group, .appHeader: .systemFont(ofSize: 12, weight: .semibold)
@@ -2050,8 +2046,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     override func layout() {
         super.layout()
         // Pad the paint, never the hit area.
-        if style.isItem, bounds.width > 8, bounds.height > 6 {
-            highlight.frame = bounds.insetBy(dx: bottom ? 2 : 4, dy: bottom ? 3 : 1)
+        if bounds.width > 8, bounds.height > 8 {
+            highlight.frame = SidebarPaint.selectionRect(in: bounds, bottom: bottom)
+            if activityMark.superview != nil {
+                activityMark.frame = bottom
+                    ? NSRect(x: floor(bounds.midX) - 7, y: 2, width: 14, height: 2.5)
+                    : NSRect(x: 4, y: floor(bounds.midY) - 5, width: 2.5, height: 10)
+            }
         }
     }
 
@@ -2114,6 +2115,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func setKeyboardTarget(_ active: Bool) {
+        guard isKeyboardTarget != active else { return }
+        isKeyboardTarget = active
+        preview?.setPriority(active)
+        updateAppearance()
+    }
 
     func setSelected(_ selected: Bool) {
         guard self.selected != selected else { return }
@@ -2178,20 +2186,27 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     fileprivate var smokeShowsTitle: Bool { showsTitle }
     fileprivate var smokeShowsAppName: Bool { appLabel?.isHidden == false }
 
+    fileprivate var smokeKeyboardPaintIsValid: Bool {
+        guard isKeyboardTarget, let layer = highlight.layer else { return false }
+        return (layer.backgroundColor?.alpha ?? 0) >= 0.95
+            && layer.cornerCurve == .continuous && layer.cornerRadius == SidebarPaint.selectionRadius(height: rowHeight)
+            && titleLabel.textColor == .white && activityMark.isHidden
+            && highlight.frame == SidebarPaint.selectionRect(in: bounds, bottom: bottom)
+    }
+
     fileprivate var smokeHoverAppearanceIsValid: Bool {
         guard style.isItem else { return titleLabel.textColor == .secondaryLabelColor }
         let wasHovered = hovered
         defer { setHovered(wasHovered) }
         setHovered(true)
-        var entered = false
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            entered = highlight.layer?.backgroundColor == (selected ? appAccentColor : hoverColor).cgColor
-        }
+        guard let layer = highlight.layer, let hoverAlpha = layer.backgroundColor?.alpha, hoverAlpha > 0 else { return false }
         setHovered(false)
-        return entered && highlight.layer?.backgroundColor == (selected ? appAccentColor : NSColor.clear).cgColor
-            && titleLabel.textColor == (selected ? .white : .labelColor)
+        guard let idleAlpha = layer.backgroundColor?.alpha else { return false }
+        return (selected ? idleAlpha > 0 : idleAlpha == 0)
+            && activityMark.isHidden == !selected
+            && titleLabel.textColor == .labelColor
             && titleLabel.font == .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
-            && highlight.layer?.cornerRadius == (bottom ? 10 : 7)
+            && layer.cornerCurve == .continuous && layer.cornerRadius == (bottom ? 11 : 9)
             && isAccessibilitySelected() == selected
     }
 
@@ -2299,27 +2314,36 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     }
 
     private func setHovered(_ hovered: Bool) {
+        guard style.isItem, self.hovered != hovered else { return }
         self.hovered = hovered
         updateAppearance()
     }
-
-    private var hoverColor: NSColor { NSColor.labelColor.withAlphaComponent(0.10) }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateAppearance()
     }
 
-    private func updateAppearance() {
-        guard style.isItem else { return }
+    fileprivate func updateAppearance() {
+        // Resolve dynamic colors against this row, which may be vibrant even
+        // when the app's effective appearance is not.
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            highlight.layer?.backgroundColor = (selected ? appAccentColor : hovered ? hoverColor : .clear).cgColor
+            let paint = SidebarPaint(appearance: effectiveAppearance, keyboard: isKeyboardTarget,
+                                     active: selected, hover: hovered)
+            highlight.layer?.backgroundColor = paint.fill.cgColor
+            highlight.layer?.borderColor = paint.stroke.cgColor
+            highlight.layer?.borderWidth = paint.strokeWidth
+            activityMark.layer?.backgroundColor = paint.marker.cgColor
             badgeLabel?.layer?.backgroundColor = NSColor.systemRed.cgColor
         }
-        titleLabel.textColor = selected ? .white : .labelColor
-        appLabel?.textColor = selected ? .white : .secondaryLabelColor
-        titleLabel.font = .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
-        setAccessibilitySelected(selected)
+        activityMark.isHidden = !selected || isKeyboardTarget
+        titleLabel.textColor = isKeyboardTarget ? .white : (style.isItem ? .labelColor : .secondaryLabelColor)
+        appLabel?.textColor = isKeyboardTarget ? .white : .secondaryLabelColor
+        plus?.contentTintColor = isKeyboardTarget ? .white : .secondaryLabelColor
+        if style.isItem {
+            titleLabel.font = .systemFont(ofSize: 13, weight: (selected || isKeyboardTarget) ? .medium : .regular)
+            setAccessibilitySelected(selected)
+        }
     }
 }
 

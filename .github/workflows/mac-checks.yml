@@ -43,7 +43,14 @@ jobs:
         run: |
           swift test
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+          SWITCHRAIL_SIDEBAR_PROOFS="$RUNNER_TEMP/sidebar-proofs" dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - name: Preserve sidebar appearance checks
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sidebar-macos-15
+          path: ${{ runner.temp }}/sidebar-proofs/*.png
+          retention-days: 3
+          if-no-files-found: error
       - name: Verify local signing, rollback and a real AppKit restart
         if: ${{ !cancelled() && hashFiles('dist/Switchrail.app/Contents/MacOS/Switchrail') != '' }}
         run: |
@@ -121,7 +128,7 @@ jobs:
           done
       - name: Check panels in AppKit
         run: |
-          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check &
+          SWITCHRAIL_SIDEBAR_PROOFS="$RUNNER_TEMP/sidebar-proofs" dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check &
           app=$!
           for tick in {1..120}; do
             if ! kill -0 "$app" 2>/dev/null; then break; fi
@@ -137,6 +144,13 @@ jobs:
             exit 1
           fi
           wait "$app"
+      - name: Preserve sidebar appearance checks
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sidebar-macos-26
+          path: ${{ runner.temp }}/sidebar-proofs/*.png
+          retention-days: 3
+          if-no-files-found: error
       - name: Test local signing and package the installer
         run: |
           bash scripts/test-sign-locally.sh dist/Switchrail.zip

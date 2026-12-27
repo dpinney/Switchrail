@@ -8,11 +8,15 @@ Switchrail is a **free, open-source window switcher for macOS** with app-name an
 
 ## In this fork
 
-**One sidebar, three ways to use it.** Click at the screen edge. Hold **⌘Tab** to bring that same sidebar forward, type to filter and release Command to switch. For window commands, press **Return while still holding Command**, then release Command. Your selected window stays highlighted on the current desktop. For a window on another desktop, Return switches to it. **⌃⌘B** goes directly to commands on the display under the pointer.
+**Press ⌘Tab and keep holding ⌘.** Tab cycles through windows. Release ⌘ to switch. To act on the highlighted window, press **P** to pin, **M** to minimize, **H / L** to tile or **?** for help. Release ⌘ after a pin, move or window adjustment to dismiss the list. Press Tab again before releasing to switch to another window.
 
-In **Settings → General → Keyboard mode**, turn centering on or off and choose 100%, 125% or 150% zoom. Both shortcuts default to centered at 125%. Escape restores your edge placement, size and visibility. A bottom bar stays horizontal.
+The solid vermilion highlight shows the keyboard target. A light tint and short marker identify the current window. Hover adds neutral shading. Full rows remain clickable, including the clear space around each highlight.
 
-Use **Settings → Views** to customize quick switching separately from the regular sidebar. Both use the same windows, pins and groups.
+**To search, press S or / first.** You can then release ⌘ and type any name, including letters used for commands. Return opens a match and Escape cancels. While cycling, **⌘W asks the selected window to close**. This is a change from the automatic type-to-filter behavior before 0.12.
+
+In **Settings → Sidebar → Keyboard mode**, choose whether to center the sidebar and set the zoom to 100%, 125% or 150%. The default is centered at 125%. Escape restores your edge placement, size and visibility. A bottom bar stays horizontal.
+
+Use **Settings → Sidebar** to customize quick switching separately from the regular sidebar. Both use the same windows, pins and groups.
 
 | Setting | At the edge | Quick switch |
 | --- | --- | --- |
@@ -21,15 +25,17 @@ Use **Settings → Views** to customize quick switching separately from the regu
 | Pins | Show or hide pin icons | Show or hide pin icons |
 | Previews | Off, Snapshot or Live | Off, Snapshot or Live |
 
-**Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
+**Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Sidebar layout → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
 
 **Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The bar switches to compact icons when titles no longer fit. Scroll with the mouse wheel or trackpad to reach overflow. The sidebar uses native Liquid Glass on macOS 26 with the current SDK and falls back to the system visual effect on older versions.
 
 **Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
 
-**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin** or **Move to Group**. Drag in the unfiltered list on your current desktop. A filtered search, current-app list or multi-desktop list protects the unseen order. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
+**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin** or **Move to Group**. Drag in the unfiltered list on your current desktop. A filtered search, current-app list or multi-desktop list protects the unseen order. Mouse editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
 
-**Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Switchrail keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
+**Previews** are off by default. On macOS 14 or later, open **Settings → Sidebar**. In the **Previews** row, set **Quick switch** to **Snapshot** or **Live** and grant Screen Recording to Switchrail. Use **At the edge** separately for the regular sidebar. If you just granted access and still see icons, quit and reopen Switchrail.
+
+Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. Windows that macOS cannot capture show their app icons.
 
 ## Switch between windows on Mac
 
@@ -71,9 +77,9 @@ The window switcher defaults to most recently used order. You can continue selec
 | Switcher display | Choose in Settings → General whether the window switcher appears on all displays, only on the primary display, or on the display with the focused window. All displays is the default |
 | Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Switchrail again from Applications or Spotlight to show Settings |
 | Open at login | Turn on Settings → General → Open at login to start Switchrail when you log in. If macOS asks for approval, allow it in System Settings → General → Login Items |
-| Sidebar shortcut | Press `⌃⌘B` to focus the sidebar on the display under the pointer. Press `?` for commands or `Esc` to leave. Change the shortcut in Settings → Shortcuts. |
-| Window search | Search by app name or window title: hold the switcher modifier, type, then release to switch; matches are highlighted in yellow |
-| Search shortcut | Enable it in Settings → General, then press `⌥Space` to open the switcher ready for typing, filter by name, and press Return to switch. No key needs to be held. Change the shortcut in Settings → Shortcuts |
+| Keyboard commands | While holding the switcher modifier, press `?` for help or Return to keep the sidebar open for group editing. `Esc` dismisses the panel. |
+| Window search | Press `S` or `/` in the switcher, release the modifier and type an app name or title. Press Return to open the selected result. |
+| Search shortcut | Enable and customize the optional `⌥Space` shortcut in Settings → Shortcuts to start a search directly. |
 | Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
 | Window activation | Attempts to restore minimized or hidden windows when activated |
 | Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
@@ -119,7 +125,9 @@ Keep Switchrail at `/Applications/Switchrail.app`. The saved key must be availab
 
 ## Use the sidebar from the keyboard
 
-Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sidebar** from the menu bar. A ring marks the keyboard selection. The sidebar temporarily shows group headings, pins and the create button, even when you normally hide the bar. Press `Esc` or `⌃⌘B` again to restore your view.
+Start with **⌘Tab** or the current-app shortcut. Keep holding the modifier for commands. Press **Return** before releasing it to keep the selected window highlighted and continue with single keys. This reveals group headings, pins and the create button even on a hidden sidebar. On another desktop, Return switches to the window instead. The menu bar’s **Focus Sidebar** item opens the same controls on the display under the pointer. Press `Esc` to leave.
+
+The separate sidebar focus shortcut was retired in 0.12. Your old binding is free to use elsewhere. A custom group shortcut takes priority during a held switch.
 
 | Command | Left or right sidebar | Bottom bar |
 | --- | --- | --- |
@@ -128,13 +136,13 @@ Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sideb
 | Reorder a window or group | ⌥↑ ⌥↓ | ⌥← ⌥→ |
 | Move a window between groups | ⌥← ⌥→ | ⌥↑ ⌥↓ |
 
-- **J / K** select the next or previous item. **S** or **⌘F** starts a search. Type to filter in quick switch or search. A custom group shortcut takes priority during a modifier-held switch.
+- **J / K** select the next or previous item. **S** starts a search. The slash key works too while cycling.
 - **H / L** tile the selected window to the left or right half of its own display. **C** centers it. These commands respect the menu bar and Dock.
 - **M / U** minimize or restore. **Z / F** toggle native zoom or full screen. Some apps restrict these commands.
-- **N**, **G** and **R** also work without Command in keyboard mode. Closing a window still requires **⌘W**.
-- **Tab** and **Shift–Tab** jump between groups in either layout. **Home** and **End** select the first or last item.
-- **Return** or **Space** activates the selection. On a group, this opens its most recent window on the current desktop.
-- **P** pins or unpins a window. Moving or pinning a window enables saved order in the sidebar.
+- **N**, **G** and **R** work with the switcher modifier or on their own after you keep the sidebar open. **R** while cycling renames the selected window’s group.
+- While cycling, **Tab** and **Shift–Tab** select windows. After keeping the panel open they jump between group headings. **Home** and **End** select the first or last item.
+- **Space** activates the selection. **Return** also activates it once the panel is held open. On a group, this opens its most recent window on the current desktop.
+- **P** pins or unpins a window. Moving or pinning a window enables saved order in the view you edited. To reorder with Option and the arrow keys, use the all-window list on the current desktop.
 - **⌘N** requests New Window in the selected app when available. **⌘W** asks the app to close the selected window, so it can still prompt to save changes.
 - **⌘G** creates a group. **⇧⌘G** creates one containing the selected window. Select a group heading to rename it with **⌘R** or delete it with **⌘⌫** or **⌘W**. Deletion asks for confirmation and moves the windows to Ungrouped. They stay open.
 - **?** shows the commands for the current layout.
@@ -149,10 +157,10 @@ Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sideb
 
 - `⌘Tab`: Open the switcher for all windows. Press `Tab` again to move forward or `⇧Tab` to move backward. The arrows follow the bar’s orientation.
 - `Command + backtick`: Open the switcher for windows of the current app.
-- Group mode: On the bottom bar, swap the horizontal and vertical arrows below. With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Views or record a single shortcut for entering and leaving group mode under Shortcuts.
-  Turn off **Enable groups** in the Window switcher column of Views to disable group mode while keeping sidebar groups.
-- Search: Open the switcher, hold its modifier, type an app name or window title, then release to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters; clearing the query restores the list. With no matches, releasing only closes the switcher. Search accepts Unicode text delivered directly by the keyboard, including accented letters. A full input-method composition window is unavailable. Chinese names and titles also match full toneless pinyin, such as `weixin` or `weix` for 微信.
-- `Esc`: Cancel switching. Release a modifier key of the shortcut to activate the selected window (`⌘` by default).
+- Group mode: On the bottom bar, swap the horizontal and vertical arrows below. With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Sidebar or record a single shortcut for entering and leaving group mode under Shortcuts.
+  Turn off **Groups** in the Quick switch column of Sidebar to disable group mode while keeping sidebar groups.
+- Search: Open the switcher, press **S**, release the modifier, type an app name or window title, then press Return to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters. Clearing the query restores the list. When there are no matches, Return closes the list. Search accepts Unicode text delivered directly by the keyboard, including accented letters. A full input-method composition window is unavailable. Chinese names and titles also match full toneless pinyin, such as `weixin` or `weix` for 微信.
+- `Esc`: Cancel switching. After cycling, release a modifier key of the shortcut to activate the selected window (`⌘` by default).
 - Custom shortcuts: Click either shortcut in Settings, then press a combination using Command, Option, or Control and a key. Shift is reserved for reverse switching; Esc cancels recording. Changes take effect immediately and persist after restarting. “Restore defaults” restores `⌘Tab` and `Command + backtick`.
 - `＋` in the sidebar: Create a group.
 - Right-click a group title: Rename or delete the group.

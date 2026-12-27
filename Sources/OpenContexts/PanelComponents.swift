@@ -2,8 +2,52 @@ import AppKit
 import OpenContextsCore
 import QuartzCore
 
-// White secondary labels need enough contrast even at the 11 pt caption size.
-let appAccentColor = NSColor(srgbRed: 0, green: 110 / 255, blue: 220 / 255, alpha: 1)
+// The same vermilion as the arrow tile. Use a brighter tint for the small
+// marker on dark material, but keep a deep ground behind white type.
+let appAccentColor = NSColor(srgbRed: 181 / 255, green: 68 / 255, blue: 38 / 255, alpha: 1)
+
+@MainActor
+struct SidebarPaint {
+    static let panelRadius: CGFloat = 14
+
+    static func selectionRadius(height: CGFloat) -> CGFloat {
+        height >= 40 ? 11 : height >= 30 ? 10 : 9
+    }
+
+    static func selectionRect(in bounds: CGRect, bottom: Bool) -> CGRect {
+        bounds.insetBy(dx: bottom ? 2 : 4, dy: bottom ? 4 : (bounds.height >= 30 ? 2 : 1))
+    }
+
+    let fill: NSColor
+    let stroke: NSColor
+    let strokeWidth: CGFloat
+    let marker: NSColor
+
+    init(appearance: NSAppearance, keyboard: Bool, active: Bool, hover: Bool) {
+        let workspace = NSWorkspace.shared
+        let contrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        let solid = contrast || workspace.accessibilityDisplayShouldReduceTransparency
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let tint = dark ? NSColor(srgbRed: 1, green: 0.52, blue: 0.37, alpha: 1) : appAccentColor
+        marker = tint
+        if keyboard {
+            fill = appAccentColor.withAlphaComponent(solid ? 1 : 0.96)
+            stroke = contrast ? .labelColor : NSColor.white.withAlphaComponent(dark ? 0.26 : 0.14)
+            strokeWidth = contrast ? 1.5 : 0.5
+        } else if active || hover {
+            let base = active ? tint : NSColor.labelColor
+            let opacity: CGFloat = active ? (hover ? 0.22 : (dark ? 0.16 : 0.13)) : (dark ? 0.11 : 0.075)
+            fill = solid ? (NSColor.windowBackgroundColor.blended(withFraction: opacity, of: base)
+                ?? .windowBackgroundColor) : base.withAlphaComponent(opacity)
+            stroke = contrast ? .labelColor : .clear
+            strokeWidth = contrast ? 1 : 0
+        } else {
+            fill = .clear
+            stroke = .clear
+            strokeWidth = 0
+        }
+    }
+}
 
 /// Keep the scroll view and the clickable controls inside the native material.
 @MainActor

@@ -712,8 +712,79 @@ enum PanelSmokeCheck {
                 }
             }
         }
-        sidebar.close()
+        defer { sidebar.close() }
+        if let path = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"], !path.isEmpty {
+            guard path.hasPrefix("/") else { return fail("SWITCHRAIL_SIDEBAR_PROOFS must be an absolute path") }
+            do { try renderProofs(sidebar, in: URL(fileURLWithPath: path, isDirectory: true)) }
+            catch { return fail("sidebar proof export failed: \(error)") }
+        }
         return true
+    }
+
+    // Only the fixture's own views are rendered. A nonexistent PID makes the
+    // normal icon resolver use the bundle identifier without launching any apps.
+    private static func renderProofs(_ panel: SidebarPanel, in directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let view = panel.contentView else { throw CocoaError(.fileWriteUnknown) }
+        view.wantsLayer = true
+        func window(_ bundle: String, _ name: String, _ title: String) -> WindowInfo {
+            WindowInfo(id: bundle, appID: "com.apple.\(bundle)", appName: name, title: title, processID: .max)
+        }
+        let groups = [WindowGroup(id: GroupStore.ungroupedID, name: "Ungrouped"),
+                      WindowGroup(id: "research", name: "Research"),
+                      WindowGroup(id: "project", name: "Switchrail")]
+        let rows = [groups[0].id: [window("finder", "Finder", "Downloads"), window("mail", "Mail", "Inbox")],
+                    groups[1].id: [window("Safari", "Safari", "Grid flexibility"), window("Notes", "Notes", "Field notes"),
+                                   window("Preview", "Preview", "Load forecast.pdf")],
+                    groups[2].id: [window("Terminal", "Terminal", "Switchrail — zsh"), window("TextEdit", "TextEdit", "Release notes")]]
+        panel.updateBadges(["com.apple.mail": "3"])
+        panel.updateFocusedWindow("Safari")
+        for (style, name) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+            panel.appearance = NSAppearance(named: name)
+            for layout in ["sidebar", "switcher", "bottom"] {
+                let switching = layout == "switcher"
+                panel.update(groups: groups, windowsByGroup: rows, alwaysVisible: true, fullscreen: false,
+                             showCreateGroup: !switching, verticalAlignment: .bottom,
+                             sidebarWidth: switching ? 256 : 208, position: layout == "bottom" ? .bottom : .right,
+                             language: AppLanguage(rawValue: "en") ?? .system, pins: ["Terminal"])
+                if switching {
+                    panel.setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: 7, showCommandsHint: true)
+                    panel.setSwitching(true)
+                    panel.setKeyboardSelection(.window("Notes"))
+                }
+                try exportView(view, to: directory, name: "\(layout)-\(style)")
+                panel.setSwitching(false)
+            }
+        }
+    }
+
+    private static func exportView(_ view: NSView, to directory: URL, name: String) throws {
+        func write(_ bitmap: NSBitmapImageRep, _ suffix: String) throws {
+            guard let data = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try data.write(to: directory.appendingPathComponent("\(name)\(suffix).png"), options: .atomic)
+        }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        CATransaction.flush()
+        let rect = view.bounds
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in: rect, to: bitmap)
+        try write(bitmap, "")
+
+        // AppKit's view cache can omit layer-only highlights. Also render that
+        // tree on a system background, without sampling the desktop behind glass.
+        guard let layer = view.layer,
+              let context = CGContext(data: nil, width: Int(ceil(rect.width * 2)), height: Int(ceil(rect.height * 2)),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileWriteUnknown) }
+        context.scaleBy(x: 2, y: 2)
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+            context.fill(rect)
+            layer.render(in: context)
+        }
+        guard let image = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+        try write(NSBitmapImageRep(cgImage: image), "-layers")
     }
 
     private static func edgeFrame(_ frame: NSRect, in area: NSRect,
