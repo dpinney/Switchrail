@@ -52,6 +52,7 @@ if [[ "$archive" == --probe ]]; then
     codesign -f -s "$fingerprint" --keychain "$test_keychain" "$app"
     open -W -n --stdout "$root/result" --stderr "$root/errors" "$app"
     cat "$root/result" "$root/errors"
+    grep -q finished "$root/result" || { ls "$HOME/Library/Logs/DiagnosticReports/" || true; exit 1; }
     exit 0
 fi
 apps="$root/Test Applications"

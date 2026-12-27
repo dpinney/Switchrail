@@ -5,6 +5,7 @@ import ServiceManagement
 @main
 struct LoginFixture {
     @MainActor static func main() {
+        setbuf(stdout, nil)
         _ = NSApplication.shared
         let item = MainAppLoginItem()
         print("before:", item.status)
@@ -24,10 +25,12 @@ struct LoginFixture {
         }
 
         guard let list = LSSharedFileListCreate(nil, kLSSharedFileListSessionLoginItems.takeUnretainedValue(), nil)?.takeRetainedValue() else { print("cannot get list"); return }
+        print("retrieved list")
         let url = Bundle.main.bundleURL
-        let bottom = kLSSharedFileListItemLast.takeUnretainedValue()
+        let bottom = kLSSharedFileListItemLast?.takeUnretainedValue()
         func readList() {
             guard let entries = LSSharedFileListCopySnapshot(list, nil)?.takeRetainedValue() as? [LSSharedFileListItem] else { print("cannot read list"); return }
+            print("read entries", entries.count)
             for entry in entries {
                 if let entryURL = LSSharedFileListItemCopyResolvedURL(entry, 3, nil)?.takeRetainedValue() as URL?, entryURL.standardizedFileURL.path == url.path { print("list entry found") }
             }
@@ -41,5 +44,6 @@ struct LoginFixture {
         readList()
         print("remove",LSSharedFileListItemRemove(list,entry))
         readList()
+        print("finished")
     }
 }
