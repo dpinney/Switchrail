@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
+### Switchrail 1.0
+
+- Choose **Settings → Sidebar → Show app names** separately for the edge list and ⌘Tab. A row can now read *Field notes · Notes*. Narrow lists, previews and the bottom bar place the app name below the title.
+- Snapshot and Live previews show a small app icon at the lower right. When a window cannot be captured, its icon appears on its own.
+- A fine outline and short marker distinguish the active window from the solid vermilion keyboard selection. Long titles and app names share the available space.
+- Switchrail 0.11 and later can update through **Settings → Updates** using the existing local signing identity.
+
+### Switchrail 1.0 中文说明
+
+- 在「设置 → 应用栏 → 显示应用名称」中，可分别为屏幕边缘的应用栏和 ⌘Tab 开启应用名显示。较窄的列表、带预览的窗口行和底部应用栏会将应用名放在标题下方。
+- 快照和实时预览的右下角显示小号应用图标。无法预览时只显示应用图标。
+- 细边框和短线标记当前窗口，朱红色高亮表示键盘选中的窗口。长标题和应用名会根据可用空间调整显示长度。
+- 从 Switchrail 0.11 起，可以在「设置 → 更新」中使用已有的本地签名身份更新。
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

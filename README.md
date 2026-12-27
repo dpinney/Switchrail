@@ -23,7 +23,10 @@ Use **Settings → Sidebar** to customize quick switching separately from the re
 | Window order | Saved order by default | Most recent first by default |
 | Groups | Show sections or one continuous list | Enable group navigation and optionally start inside the current group |
 | Pins | Show or hide pin icons | Show or hide pin icons |
+| Show app names | After the window title | After the window title |
 | Previews | Off, Snapshot or Live | Off, Snapshot or Live |
+
+**Show app names.** Turn this on in **Settings → Sidebar** for either view to see *Field notes · Notes*. The app name moves below the title in narrow lists, preview rows and the bottom bar. It defaults to on for the bottom bar and off for sidebars. For an icons-only sidebar, first choose **Sidebar layout → Icons and titles**. App names work without Screen Recording.
 
 **Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Sidebar layout → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
 
@@ -35,7 +38,7 @@ Use **Settings → Sidebar** to customize quick switching separately from the re
 
 **Previews** are off by default. On macOS 14 or later, open **Settings → Sidebar**. In the **Previews** row, set **Quick switch** to **Snapshot** or **Live** and grant Screen Recording to Switchrail. Use **At the edge** separately for the regular sidebar. If you just granted access and still see icons, quit and reopen Switchrail.
 
-Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. Windows that macOS cannot capture show their app icons.
+Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. A small app icon sits at the lower right of each preview. When macOS cannot capture a window, the icon appears on its own.
 
 ## Switch between windows on Mac
 
@@ -46,16 +49,16 @@ Snapshot refreshes when the panel appears or you start a new switch. Live keeps 
 ## Switchrail in light and dark mode
 
 <p>
-  <img src="docs/screenshots/switchrail-sidebar-light.png" width="208" alt="Light sidebar with a tinted Safari window and a pinned Terminal">
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="228" alt="Light sidebar with app names following the window titles and a pinned Terminal window">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with Field notes selected and the current Safari window marked">
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with an app icon on each preview, Field notes selected and Safari active">
 </p>
 
 The Mac is showing **Grid flexibility** in Safari. Releasing Command would open **Field notes** in Notes. Press M instead to minimize Notes and leave Safari active.
 
 ![Bottom bar showing the shared Ungrouped heading and plus button, application names and an active window marker](docs/screenshots/switchrail-bottom-light.png)
 
-These AppKit renders use sample window titles and a solid background. The glass on your Mac reflects the desktop behind it.
+These AppKit renders use sample titles, simulated window contents and a solid background. The glass on your Mac reflects the desktop behind it.
 
 ## Mac window switcher features
 
@@ -72,7 +75,7 @@ These AppKit renders use sample window titles and a solid background. The glass 
 | Keyboard commands | While holding the switcher modifier, press `?` for help or Return to keep the sidebar open for group editing. `Esc` dismisses the panel. |
 | Window search | Press `S` or `/` in the switcher, release the modifier and type an app name or title. Press Return to open the selected result. |
 | Search shortcut | Enable and customize the optional `⌥Space` shortcut in Settings → Shortcuts to start a search directly. |
-| Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
+| Active window highlight | Marks the active window with a tint and a short line. A solid vermilion highlight shows the keyboard selection. |
 | Window activation | Attempts to restore minimized or hidden windows when activated |
 | Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
 | Native macOS app | Built with Swift, AppKit and SwiftUI. Automatic updates with local signing. |

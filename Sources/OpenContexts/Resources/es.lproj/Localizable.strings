@@ -111,6 +111,8 @@
 "Enable groups" = "Activar grupos";
 "Start in group mode" = "Iniciar en modo de grupos";
 "Pins" = "Chinchetas";
+"Show app names" = "Mostrar nombres de apps";
+"Choose Icons and titles in Sidebar layout to show app names at the edge." = "En Diseño de la barra lateral, elige Iconos y títulos para mostrar los nombres de las apps en el borde.";
 "Show pin icons" = "Mostrar chinchetas";
 "Manage sidebar groups in Views" = "Gestionar los grupos de la barra lateral en Vistas";
 "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order." = "Arrastra las ventanas para reordenarlas dentro de un grupo. Haz clic con el botón derecho en una ventana para fijarla. Ambas acciones activan el orden guardado en esa vista. Las dos vistas comparten las ventanas fijadas y el orden guardado.";

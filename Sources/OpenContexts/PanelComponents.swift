@@ -39,8 +39,8 @@ struct SidebarPaint {
             let opacity: CGFloat = active ? (hover ? 0.22 : (dark ? 0.16 : 0.13)) : (dark ? 0.11 : 0.075)
             fill = solid ? (NSColor.windowBackgroundColor.blended(withFraction: opacity, of: base)
                 ?? .windowBackgroundColor) : base.withAlphaComponent(opacity)
-            stroke = contrast ? .labelColor : .clear
-            strokeWidth = contrast ? 1 : 0
+            stroke = contrast ? .labelColor : (active ? tint.withAlphaComponent(dark ? 0.30 : 0.18) : .clear)
+            strokeWidth = contrast ? 1 : (active ? 0.5 : 0)
         } else {
             fill = .clear
             stroke = .clear

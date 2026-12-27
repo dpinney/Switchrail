@@ -111,6 +111,8 @@
 "Enable groups" = "Enable groups";
 "Start in group mode" = "Start in group mode";
 "Pins" = "Pins";
+"Show app names" = "Show app names";
+"Choose Icons and titles in Sidebar layout to show app names at the edge." = "Choose Icons and titles in Sidebar layout to show app names at the edge.";
 "Show pin icons" = "Show pin icons";
 "Manage sidebar groups in Views" = "Manage sidebar groups in Views";
 "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order." = "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order.";

@@ -368,6 +368,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 position: settings.sidebarPosition,
                 itemDisplayMode: switching || editing ? .iconAndTitle : settings.sidebarItemDisplayMode,
                 language: settings.language, previewMode: (switching || editing) ? settings.switcherPreviewMode : settings.sidebarPreviewMode,
+                showsAppNames: (switching || editing) ? settings.switcherShowsAppNames : settings.sidebarShowsAppNames,
                 showsHeaders: headers,
                 pins: (switching ? settings.switcherShowsPins : (editing || settings.sidebarShowsPins)) ? pins : []
             )

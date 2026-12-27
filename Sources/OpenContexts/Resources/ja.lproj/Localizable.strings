@@ -111,6 +111,8 @@
 "Enable groups" = "グループを有効にする";
 "Start in group mode" = "グループモードで開く";
 "Pins" = "ピン";
+"Show app names" = "アプリ名を表示";
+"Choose Icons and titles in Sidebar layout to show app names at the edge." = "画面の端にアプリ名を表示するには、「サイドバーのレイアウト」で「アイコンとタイトル」を選択します。";
 "Show pin icons" = "ピンを表示";
 "Manage sidebar groups in Views" = "「表示設定」でサイドバーのグループを管理";
 "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order." = "ドラッグしてグループ内の順序を変更できます。ウインドウを右クリックすると固定できます。どちらの操作でも、その表示で「保存した順序」が有効になります。固定位置と保存した順序は両方の表示で共有されます。";

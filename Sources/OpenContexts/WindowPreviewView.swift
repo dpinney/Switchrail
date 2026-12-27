@@ -23,6 +23,10 @@ final class WindowPreviewView: NSView {
     private let live: Bool
     private var fallback: NSImage
     private let imageView = NSImageView()
+    private let appIcon = NSImageView()
+    var notificationDiameter: CGFloat = 0 {
+        didSet { if oldValue != notificationDiameter { needsLayout = true } }
+    }
 
     init(window: WindowInfo, mode: WindowPreviewMode, fallback: NSImage) {
         if mode != .off, let number = window.windowID, number != 0, window.processID > 0,
@@ -35,27 +39,69 @@ final class WindowPreviewView: NSView {
         live = mode == .live
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 5
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
         setAccessibilityElement(false)
         imageView.setAccessibilityElement(false)
-        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        imageView.wantsLayer = true
+        imageView.layer?.cornerCurve = .continuous
+        imageView.layer?.masksToBounds = true
         imageView.imageScaling = .scaleProportionallyDown
         imageView.image = fallback
-        imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
-        NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor)
-        ])
+        updateRim()
+
+        appIcon.setAccessibilityElement(false)
+        appIcon.wantsLayer = true
+        appIcon.layer?.shadowOpacity = 0.32
+        appIcon.layer?.shadowRadius = 1
+        appIcon.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+        appIcon.imageScaling = .scaleProportionallyDown
+        appIcon.image = fallback
+        appIcon.isHidden = true
+        addSubview(appIcon)
     }
 
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateRim()
+    }
+
+    private func updateRim() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            imageView.layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        let slotWidth = floor(bounds.width), slotHeight = floor(bounds.height)
+        guard !appIcon.isHidden, let size = imageView.image?.size,
+              size.width > 0, size.height > 0, slotWidth >= 1, slotHeight > 3 else {
+            imageView.frame = bounds
+            return
+        }
+
+        // The row reserves a fixed slot. Fit the rim to the actual capture,
+        // leaving room for the app icon to peek out below its trailing corner.
+        let overhang = round(min(slotWidth * 0.2, slotHeight * 0.24))
+        let scale = min((slotWidth - overhang) / size.width, (slotHeight - 3) / size.height)
+        let width = max(1, round(size.width * scale))
+        let height = max(1, round(size.height * scale))
+        let rect = NSRect(x: floor((slotWidth - width - overhang) / 2),
+                          y: floor((slotHeight - height + 3) / 2), width: width, height: height)
+        imageView.frame = rect
+        imageView.layer?.cornerRadius = min(5, min(width, height) * 0.16)
+
+        // The notification badge extends 3 pt above the slot. Keep both
+        // marks distinct even in the 26 pt high compact sidebar.
+        let clearance = max(0, notificationDiameter - 3)
+        let side = max(1, min(round(slotHeight * 0.54), floor(slotWidth / 2), slotHeight - clearance))
+        // Leave the first 9 pt free for a pin, even on very tall windows.
+        let x = min(slotWidth - side, max(9, rect.maxX + overhang - side))
+        appIcon.frame = NSRect(x: x, y: 0, width: side, height: side)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -86,7 +132,8 @@ final class WindowPreviewView: NSView {
     }
 
     func setFallback(_ icon: NSImage) {
-        if imageView.image === fallback { imageView.image = icon }
+        if appIcon.isHidden { imageView.image = icon }
+        appIcon.image = icon
         fallback = icon
     }
 
@@ -103,9 +150,43 @@ final class WindowPreviewView: NSView {
 
     func displayPreview(_ image: NSImage?) {
         let next = image ?? fallback
-        guard imageView.image !== next else { return }
-        imageView.imageScaling = image == nil ? .scaleProportionallyDown : .scaleProportionallyUpOrDown
+        let showingFallback = image == nil
+        if appIcon.isHidden != showingFallback {
+            appIcon.isHidden = showingFallback
+            imageView.layer?.borderWidth = showingFallback ? 0 : 0.75
+            if showingFallback { imageView.layer?.cornerRadius = 0 }
+            imageView.imageScaling = showingFallback ? .scaleProportionallyDown : .scaleProportionallyUpOrDown
+            needsLayout = true
+        } else {
+            guard imageView.image !== next else { return }
+            if imageView.image?.size != next.size { needsLayout = true }
+        }
         imageView.image = next
+    }
+
+    var smokeImageLayoutIsValid: Bool {
+        layoutSubtreeIfNeeded()
+        guard let layer = imageView.layer, imageView.image != nil else { return false }
+        if appIcon.isHidden {
+            return imageView.image === fallback && imageView.frame == bounds && layer.borderWidth == 0
+        }
+        return appIcon.image === fallback && appIcon.frame.width >= 9
+            && bounds.contains(appIcon.frame) && bounds.contains(imageView.frame)
+            && appIcon.frame.maxY <= bounds.height - max(0, notificationDiameter - 3)
+            && layer.borderWidth > 0 && layer.cornerRadius > 0 && layer.cornerCurve == .continuous
+    }
+
+    func smokeIconRefreshIsValid() -> Bool {
+        let original = fallback, diameter = notificationDiameter
+        defer {
+            notificationDiameter = diameter
+            setFallback(original)
+        }
+        guard !appIcon.isHidden, let capture = imageView.image else { return false }
+        notificationDiameter = 20
+        let replacement = NSImage(size: NSSize(width: 24, height: 24))
+        setFallback(replacement)
+        return smokeImageLayoutIsValid && imageView.image === capture && appIcon.image === replacement
     }
 }
 

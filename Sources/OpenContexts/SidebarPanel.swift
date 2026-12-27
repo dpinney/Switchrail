@@ -65,6 +65,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var renderedPosition: SidebarPosition = .right
     private var renderedItemDisplayMode: SidebarItemDisplayMode = .iconAndTitle
     private var previewMode: WindowPreviewMode = .off
+    private var showsAppNames = false
+    private var stacksAppNames: Bool {
+        showsAppNames && (position == .bottom || previewMode != .off || sidebarWidth < 160)
+    }
     private var showsHeaders = true
     private var pins: Set<String> = []
     private var renderedLanguage: AppLanguage = .system
@@ -129,6 +133,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let itemDisplayMode: SidebarItemDisplayMode
         let language: AppLanguage
         let previewMode: WindowPreviewMode
+        let showsAppNames: Bool
         let showsHeaders: Bool
         let pins: Set<String>
     }
@@ -499,7 +504,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 position: SidebarPosition = .right,
                 itemDisplayMode: SidebarItemDisplayMode = .iconAndTitle,
                 language: AppLanguage = .system, previewMode: WindowPreviewMode = .off,
-                showsHeaders: Bool = true, pins: Set<String> = []) {
+                showsAppNames: Bool = false, showsHeaders: Bool = true, pins: Set<String> = []) {
         let presentationChanged = self.alwaysVisible != alwaysVisible || self.fullscreen != fullscreen
             || self.enabled != enabled || self.verticalAlignment != verticalAlignment
             || self.sidebarWidth != sidebarWidth
@@ -526,10 +531,13 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                                  sidebarWidth: sidebarWidth,
                                                  position: position, itemDisplayMode: itemDisplayMode,
                                                  language: language, previewMode: previewMode,
-                                                 showsHeaders: showsHeaders, pins: pins)
+                                                 showsAppNames: showsAppNames, showsHeaders: showsHeaders, pins: pins)
             layoutPanel()
             return
         }
+        let wasStacked = stacksAppNames
+        let namesChanged = self.showsAppNames != showsAppNames
+        self.showsAppNames = showsAppNames
         self.position = position
         let widthChanged = self.sidebarWidth != sidebarWidth
         self.sidebarWidth = sidebarWidth
@@ -554,7 +562,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         if displayModeChanged { renderedItemDisplayMode = itemDisplayMode }
         if languageChanged { renderedLanguage = language }
         guard groups != renderedGroups || windowsByGroup != renderedWindows || windowlessApps != renderedApps
-                || positionChanged || displayModeChanged || languageChanged || groupVisibilityChanged else {
+                || positionChanged || displayModeChanged || languageChanged || groupVisibilityChanged
+                || namesChanged || wasStacked != stacksAppNames else {
             if presentationChanged {
                 if position == .bottom { configureBottomItemWidths() }
                 layoutPanel()
@@ -629,14 +638,16 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 let icon = iconCache[iconKey]
                     ?? (iconRetrySchedules[iconKey] == nil ? resolvedApplicationIcon(for: window) : nil)
                 if let icon { iconCache[iconKey] = icon }
+                let titles = window.listTitles
                 let row = SidebarItemView(
-                    title: window.displayTitle,
+                    title: titles.window,
                     icon: icon ?? fallbackApplicationIcon(for: window),
                     iconKey: iconKey,
                     badgeKey: window.appID,
                     badge: renderedBadges[window.appID],
                     showsTitle: itemDisplayMode == .iconAndTitle,
-                    bottom: position == .bottom, appName: window.appName,
+                    bottom: position == .bottom, appName: titles.app,
+                    showsAppName: showsAppNames, stacksAppName: stacksAppNames,
                     previewWindow: window, previewMode: previewMode, pinned: pins.contains(window.id),
                     style: .window(id: window.id, groupID: group.id),
                     onClick: { [weak self] in self?.onActivate(window.id) },
@@ -1009,7 +1020,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             enabled: enabled, showUngrouped: showUngrouped, showCreateGroup: showCreateGroup,
             verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth, position: position,
             itemDisplayMode: itemDisplayMode, language: language, previewMode: previewMode,
-            showsHeaders: showsHeaders, pins: pins
+            showsAppNames: showsAppNames, showsHeaders: showsHeaders, pins: pins
         )
         self.pendingUpdate = nil
         previewDrop = nil
@@ -1023,7 +1034,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                sidebarWidth: next.sidebarWidth,
                position: next.position, itemDisplayMode: next.itemDisplayMode,
                language: next.language, previewMode: next.previewMode,
-               showsHeaders: next.showsHeaders, pins: next.pins)
+               showsAppNames: next.showsAppNames, showsHeaders: next.showsHeaders, pins: next.pins)
     }
 
     private func restorePreviewOrder() {
@@ -1628,6 +1639,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         !windowRows.isEmpty && windowRows.allSatisfy(\.smokeShowsAppName)
     }
 
+    var smokeAppNamesFit: Bool {
+        smokeShowsAppNames && windowRows.allSatisfy { $0.smokeAppNameFits }
+    }
+
+    func smokeSetPreviews(_ images: [NSImage]) {
+        for (row, image) in zip(windowRows, images) { row.preview?.displayPreview(image) }
+    }
+
     // Smoke windows belong to this process, so exercise the real fallback without
     // requiring Screen Recording or capturing another app during a test.
     func smokePreviewLayoutIsValid() -> Bool {
@@ -1644,7 +1663,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             let rect = preview.convert(preview.bounds, to: rootView)
             let point = rootView.convert(NSPoint(x: rect.midX, y: rect.midY), to: rootView.superview)
             return preview.window === self && !image.isHiddenOrHasHiddenAncestor && image.image != nil
-                && image.visibleRect.width >= 29 && image.visibleRect.height >= 25
+                && preview.visibleRect.width >= 29 && preview.visibleRect.height >= 25
+                && preview.smokeImageLayoutIsValid
                 && row.bounds.insetBy(dx: -0.5, dy: -0.5).contains(preview.frame)
                 && rootView.hitTest(point) === row
         }
@@ -1654,7 +1674,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         setKeyboardSelection(.window(id))
         let sample = NSImage(size: NSSize(width: 260, height: 160))
         preview.displayPreview(sample)
-        guard visible(), preview.isPrioritized, image.image === sample,
+        guard visible(), preview.isPrioritized, image.image === sample, preview.smokeIconRefreshIsValid(),
               image.imageScaling == .scaleProportionallyUpOrDown else { return false }
         preview.displayPreview(nil)
         setSwitching(false)
@@ -1895,27 +1915,31 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     init(title: String, icon: NSImage? = nil, iconKey: String? = nil,
          badgeKey: String? = nil, badge: String? = nil,
          showsTitle: Bool = true, bottom: Bool = false, appName: String? = nil,
+         showsAppName: Bool = false, stacksAppName: Bool = false,
          previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off, pinned: Bool = false,
          style: Style, onClick: (() -> Void)?,
          onDraggingChanged: @escaping (Bool) -> Void = { _ in }) {
         let hasPreview = previewMode != .off && previewWindow != nil
-        rowHeight = bottom ? 44 : (hasPreview ? (showsTitle ? 50 : 36) : (style.isItem ? 25 : 32))
+        if bottom { rowHeight = 44 }
+        else if hasPreview { rowHeight = showsTitle ? 50 : 36 }
+        else if showsTitle && stacksAppName { rowHeight = 40 }
+        else { rowHeight = style.isItem ? 25 : 32 }
         self.style = style
         self.iconKey = iconKey
         self.badgeKey = badgeKey
         self.showsTitle = showsTitle
         self.bottom = bottom
-        self.fullTitle = title
+        let visibleTitle = showsAppName ? title : (previewWindow?.displayTitle ?? title)
+        self.fullTitle = visibleTitle
         self.onClick = onClick
         self.onDraggingChanged = onDraggingChanged
-        titleLabel = NSTextField(labelWithString: title)
+        titleLabel = NSTextField(labelWithString: visibleTitle)
         super.init(frame: .zero)
 
         wantsLayer = true
         layer?.masksToBounds = true
         setAccessibilityRole(onClick == nil ? .group : .button)
-        let detail = appName.flatMap { $0 == title || $0.isEmpty ? nil : $0 }
-        let description = detail.map { "\($0) — \(title)" } ?? title
+        let description = appName.map { "\(title) — \($0)" } ?? title
         setAccessibilityLabel(description)
         toolTip = description
 
@@ -1942,14 +1966,17 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         titleLabel.maximumNumberOfLines = 1
         titleLabel.textColor = style.isItem ? .labelColor : .secondaryLabelColor
         addSubview(titleLabel)
-        let leading: CGFloat = 9
+        let leading: CGFloat = bottom ? 9 : 11
         var constraints: [NSLayoutConstraint] = []
-        let trailing = titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -leading)
-        trailing.priority = .defaultHigh
-        titleTrailing = trailing
-        constraints.append(trailing)
-        if bottom, showsTitle, let detail {
-            let label = NSTextField(labelWithString: detail)
+        let detail = showsAppName && showsTitle ? appName : nil
+        if detail == nil || stacksAppName {
+            let trailing = titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -leading)
+            trailing.priority = .defaultHigh
+            titleTrailing = trailing
+            constraints.append(trailing)
+        }
+        if let appName = detail {
+            let label = NSTextField(labelWithString: stacksAppName ? appName : "·  " + appName)
             label.font = .systemFont(ofSize: 11)
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
@@ -1957,12 +1984,29 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             label.translatesAutoresizingMaskIntoConstraints = false
             appLabel = label
             addSubview(label)
-            constraints += [
-                titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -7),
-                label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 8),
-                label.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-                label.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor)
-            ]
+            if stacksAppName {
+                constraints += [
+                    titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -7),
+                    label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 8),
+                    label.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+                    label.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor)
+                ]
+            } else {
+                // Follow a short title immediately. For long pairs reserve most of
+                // the available text width for the title and truncate independently.
+                let titleShare = titleLabel.widthAnchor.constraint(greaterThanOrEqualTo: widthAnchor,
+                                                                   multiplier: 0.58, constant: -32)
+                titleLabel.setContentHuggingPriority(.init(rawValue: 752), for: .horizontal)
+                titleShare.priority = .init(rawValue: 751)
+                label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+                constraints += [
+                    titleShare,
+                    titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    label.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
+                    label.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
+                    label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -leading)
+                ]
+            }
         } else {
             constraints.append(titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor))
         }
@@ -2009,7 +2053,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             let badgeLabel = BadgeLabel(labelWithString: "")
             self.badgeLabel = badgeLabel
             badgeLabel.alignment = .center
-            badgeLabel.font = .systemFont(ofSize: 8, weight: .semibold)
+            badgeLabel.font = .monospacedDigitSystemFont(ofSize: 8, weight: .bold)
             badgeLabel.textColor = .white
             badgeLabel.wantsLayer = true
             badgeLabel.layer?.backgroundColor = NSColor.systemRed.cgColor
@@ -2053,7 +2097,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             if activityMark.superview != nil {
                 activityMark.frame = bottom
                     ? NSRect(x: floor(bounds.midX) - 7, y: 2, width: 14, height: 2.5)
-                    : NSRect(x: 4, y: floor(bounds.midY) - 5, width: 2.5, height: 10)
+                    : NSRect(x: !showsTitle && preview != nil ? 2 : 6,
+                             y: floor(bounds.midY) - 5, width: 2.5, height: 10)
             }
         }
     }
@@ -2149,11 +2194,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         guard let badgeLabel else { return }
         guard let value else {
             badgeLabel.isHidden = true
+            preview?.notificationDiameter = 0
             return
         }
         let isDot = value == "•"
         badgeLabel.stringValue = isDot ? "" : value
         let diameter: CGFloat = isDot ? 7 : max(12, min(20, CGFloat(value.count * 5 + 5)))
+        preview?.notificationDiameter = diameter
         badgeWidthConstraint?.constant = diameter
         badgeHeightConstraint?.constant = diameter
         badgeTrailingConstraint?.constant = isDot ? 1 : 3
@@ -2190,7 +2237,20 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             && (appLabel == nil || appLabel?.isHidden == !showsTitle)
     }
     fileprivate var smokeShowsTitle: Bool { showsTitle }
-    fileprivate var smokeShowsAppName: Bool { appLabel?.isHidden == false }
+    fileprivate var smokeAppNameFits: Bool {
+        guard let label = appLabel else { return false }
+        return label.frame.width + 1 >= label.intrinsicContentSize.width
+    }
+
+    fileprivate var smokeShowsAppName: Bool {
+        guard let label = appLabel, !label.isHidden, !titleLabel.isHidden else { return false }
+        layoutSubtreeIfNeeded()
+        guard bounds.contains(label.frame), label.frame.width > 0, titleLabel.frame.width > 0 else { return false }
+        if label.stringValue.hasPrefix("·") {
+            return label.frame.minX >= titleLabel.frame.maxX && abs(label.frame.midY - titleLabel.frame.midY) <= 3
+        }
+        return abs(label.frame.minX - titleLabel.frame.minX) <= 1 && label.frame.midY < titleLabel.frame.midY
+    }
 
     fileprivate var smokeKeyboardPaintIsValid: Bool {
         guard isKeyboardTarget, let layer = highlight.layer else { return false }
@@ -2218,7 +2278,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             && activityMark.isHidden == !selected
             && titleLabel.textColor == .labelColor
             && titleLabel.font == .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
-            && layer.cornerCurve == .continuous && layer.cornerRadius == (bottom ? 11 : 9)
+            && layer.cornerCurve == .continuous && layer.cornerRadius == SidebarPaint.selectionRadius(height: rowHeight)
             && isAccessibilitySelected() == selected
     }
 
