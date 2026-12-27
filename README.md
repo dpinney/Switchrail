@@ -229,6 +229,10 @@ Without Apple distribution credentials, you can set the repository variable `REL
 
 </details>
 
+### Window resizing under consideration
+
+Consider adding [Rectangle](https://rectangleapp.com/)-style window resizing to Switchrail. First compare Rectangle’s layouts and shortcuts with current macOS tiling options to see which gaps are worth filling.
+
 ### iOS workspace under consideration
 
 Could a visual workspace make it easier to pick up a task on iPhone? The idea is to pin recently used apps and specific Google Drive documents alongside open Safari tabs. Pins would stay in place as you switch tasks. A small status indicator could flag a tab when a response is ready.
