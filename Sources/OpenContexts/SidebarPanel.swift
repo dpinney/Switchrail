@@ -811,9 +811,15 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         // Scale the coordinate space of the native controls, including their
         // hit tests and the scroll view, without transforming the window itself.
-        canvas.frame = rootView.bounds
-        canvas.bounds = NSRect(x: 0, y: 0, width: rootView.bounds.width / keyboardZoom,
-                               height: rootView.bounds.height / keyboardZoom)
+        let logical = NSRect(x: 0, y: 0, width: rootView.bounds.width / keyboardZoom,
+                             height: rootView.bounds.height / keyboardZoom)
+        if canvas.frame != rootView.bounds || canvas.bounds != logical {
+            canvas.frame = rootView.bounds
+            canvas.bounds = logical
+            canvas.needsLayout = true
+            stack.needsLayout = true
+            scroll.needsLayout = true
+        }
     }
 
     // The Dock can leave a thin activation strip even when hidden. Include that
@@ -1346,13 +1352,25 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
               area.insetBy(dx: -1, dy: -1).contains(frame), !searchQuery.isHidden,
               searchQuery.stringValue == "smoke", searchCount.stringValue == String(windowRows.count),
               abs(rect.height - row.rowHeight * 1.5) <= 1,
-              rootView.hitTest(point) === row else { return false }
+              rootView.hitTest(point) === row else {
+            print("Centered zoom mismatch frame=\(frame) screen=\(area) canvas=\(canvas.frame) bounds=\(canvas.bounds) rect=\(rect) target=\(row.rowHeight * 1.5) hit=\(String(describing: rootView.hitTest(point))) selected=\(keyboardRing.superview === row) query=\(searchQuery.stringValue) count=\(searchCount.stringValue)")
+            print(smokeLayoutDescription)
+            return false
+        }
         setKeyboardPresentation(centered: false, scale: 1.25, query: "", matches: 0)
         guard keyboardRing.superview === row, searchQuery.isHidden,
-              abs(row.convert(row.bounds, to: rootView).height - row.rowHeight * 1.25) <= 1 else { return false }
+              abs(row.convert(row.bounds, to: rootView).height - row.rowHeight * 1.25) <= 1 else {
+            print("Edge zoom mismatch target=\(row.rowHeight * 1.25) actual=\(row.convert(row.bounds, to: rootView)) selected=\(keyboardRing.superview === row) hidden=\(searchQuery.isHidden)")
+            print(smokeLayoutDescription)
+            return false
+        }
         setSwitching(false)
-        return frame.approximatelyEquals(originalFrame) && keyboardRing.superview == nil
-            && smokeRoundedCornersAreValid && !isSwitching && keyboardZoom == 1
+        guard frame.approximatelyEquals(originalFrame), keyboardRing.superview == nil,
+              smokeRoundedCornersAreValid, !isSwitching, keyboardZoom == 1 else {
+            print("Restoration mismatch expected=\(originalFrame) actual=\(frame) corners=\(smokeRoundedCornersAreValid)")
+            return false
+        }
+        return true
     }
 
     func smokeEmptySearchIsValid() -> Bool {

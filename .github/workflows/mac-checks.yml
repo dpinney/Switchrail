@@ -34,6 +34,7 @@ jobs:
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
           dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
       - name: Verify the signing identity survives a second install
+        if: ${{ !cancelled() && hashFiles('dist/Switchrail.app/Contents/MacOS/Switchrail') != '' }}
         run: |
           ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
           bash scripts/test-sign-locally.sh dist/Switchrail.zip
