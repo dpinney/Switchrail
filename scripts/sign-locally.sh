@@ -28,6 +28,8 @@ CN = Switchrail Local Signing
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature
 extendedKeyUsage = critical,codeSigning
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
 CONFIG
     password="$(openssl rand -hex 32)"
     openssl req -new -newkey rsa:3072 -x509 -sha256 -days 3650 -config certificate.conf \
@@ -72,11 +74,10 @@ verify_signer() {
 sign_bundle() {
     local app="$1" framework="$1/Contents/Frameworks/Sparkle.framework"
     local version="$framework/Versions/B"
-    # Recheck the exact fingerprint in the selected keychain. Let codesign
-    # resolve it via the normal search list, independent of keychain path aliases.
+    # Recheck the exact fingerprint before allowing codesign to access the key.
     signing_choices "$3" | grep -F "$2 " >/dev/null || fail "The selected signing identity is unavailable."
     echo "Signing Switchrail and its helper tools."
-    local args=(--force --sign "$2")
+    local args=(--force --sign "$2" --keychain "$3")
     if [[ "$4" == 'Developer ID Application:'* ]]; then args+=(--options runtime --timestamp); fi
     # Sign nested code inside out, matching build-app.sh.
     codesign "${args[@]}" "$version/XPCServices/Installer.xpc"

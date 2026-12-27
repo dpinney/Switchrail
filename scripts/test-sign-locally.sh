@@ -5,13 +5,19 @@ set -euo pipefail
 source "$(dirname "$0")/sign-locally.sh"
 [[ "$(uname -s)" == Darwin ]] || fail "This check requires macOS."
 archive="${1:-dist/Switchrail.zip}"
-[[ -f "$archive" ]] || fail "Build and zip the ad hoc app first."
+[[ -f "$archive" || "$archive" == --probe ]] || fail "Build and zip the ad hoc app first."
 root="$(mktemp -d "${TMPDIR:-/tmp}/switchrail-sign-test.XXXXXXXX")"
 root="$(cd "$root" && pwd -P)"
 test_keychain="$root/isolated.keychain-db"
 test_password="$(openssl rand -hex 32)"
-trap 'security delete-keychain "$test_keychain" >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+original_keychains=()
+while IFS= read -r path; do
+    [[ -n "$path" ]] && original_keychains+=("$path")
+done < <(security list-keychains -d user | sed -En 's/^[[:space:]]*"(.*)"$/\1/p')
+[[ ${#original_keychains[@]} -gt 0 ]] || fail "Could not save the runner's keychain search list."
+trap 'security list-keychains -d user -s "${original_keychains[@]}"; security delete-keychain "$test_keychain" >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 security create-keychain -p "$test_password" "$test_keychain"
+security list-keychains -d user -s "$test_keychain" "${original_keychains[@]}"
 security unlock-keychain -p "$test_password" "$test_keychain"
 
 # Restrict this noninteractive CI authorization to the brand new test key.
@@ -21,8 +27,23 @@ security() {
         echo "Configuring the throwaway CI signing key." >&2
         command security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$test_password" "$test_keychain" >/dev/null || return 1
+        command security find-identity -p codesigning | grep -F '"Switchrail Local Signing"' >/dev/null \
+            || fail "Runner did not discover the throwaway signing identity."
+        echo "Confirmed the runner can locate the throwaway signing key." >&2
     fi
 }
+if [[ "$archive" == --probe ]]; then
+    echo 'int main(void) {return 0;}' | xcrun clang -x c - -o "$root/Switchrail"
+    fingerprint="$(create_identity "$test_keychain")"
+    signing_choices "$test_keychain" | grep -F "$fingerprint " >/dev/null
+    echo "Checking local signing on a clean executable."
+    codesign --verbose=3 --force --sign "$fingerprint" --keychain "$test_keychain" \
+        --identifier com.dpinney.Switchrail "$root/Switchrail"
+    rule="$(requirement "$root/Switchrail")"
+    verify_signer "$root/Switchrail" "$fingerprint" "$rule"
+    echo "Verified a dedicated Keychain identity."
+    exit 0
+fi
 apps="$root/Test Applications"
 state="$root/Signing Settings"
 target="$apps/Switchrail.app"

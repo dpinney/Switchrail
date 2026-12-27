@@ -13,6 +13,9 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private let edgeWidth: CGFloat = 8
     private let rootView = NSView()
     private let canvas = NSView()
+    // Auto Layout anchors on a scaled NSView use its physical frame, not its
+    // logical bounds. A plain child keeps all four anchors in document points.
+    private let layoutHost = NSView()
     private let effect = NSView()
     private let scroll = SidebarScrollView()
     private lazy var scrollTop = scroll.topAnchor.constraint(equalTo: effect.topAnchor)
@@ -185,7 +188,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         scroll.documentView = stack
 
         rootView.addSubview(canvas)
-        canvas.addSubview(effect)
+        canvas.addSubview(layoutHost)
+        layoutHost.addSubview(effect)
         effect.addSubview(material)
         materialContent.addSubview(scroll)
         searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
@@ -816,6 +820,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         if canvas.frame != rootView.bounds || canvas.bounds != logical {
             canvas.frame = rootView.bounds
             canvas.bounds = logical
+            layoutHost.frame = logical
             canvas.needsLayout = true
             stack.needsLayout = true
             scroll.needsLayout = true
@@ -1218,20 +1223,20 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             : stack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
         if bottom {
             positionConstraints = [
-                effect.leadingAnchor.constraint(equalTo: canvas.leadingAnchor),
-                effect.trailingAnchor.constraint(equalTo: canvas.trailingAnchor),
+                effect.leadingAnchor.constraint(equalTo: layoutHost.leadingAnchor),
+                effect.trailingAnchor.constraint(equalTo: layoutHost.trailingAnchor),
                 // The hidden reveal strip is only 8 pt high. Keep the rows at their expanded height.
                 effect.heightAnchor.constraint(equalToConstant: 44 + searchHeight),
-                effect.bottomAnchor.constraint(equalTo: canvas.bottomAnchor)
+                effect.bottomAnchor.constraint(equalTo: layoutHost.bottomAnchor)
             ]
         } else {
             positionConstraints = [
                 effect.widthAnchor.constraint(equalToConstant: min(displayArea.width / keyboardZoom, columnWidth)),
-                effect.topAnchor.constraint(equalTo: canvas.topAnchor),
-                effect.bottomAnchor.constraint(equalTo: canvas.bottomAnchor),
+                effect.topAnchor.constraint(equalTo: layoutHost.topAnchor),
+                effect.bottomAnchor.constraint(equalTo: layoutHost.bottomAnchor),
                 position == .left
-                    ? effect.leadingAnchor.constraint(equalTo: canvas.leadingAnchor)
-                    : effect.trailingAnchor.constraint(equalTo: canvas.trailingAnchor)
+                    ? effect.leadingAnchor.constraint(equalTo: layoutHost.leadingAnchor)
+                    : effect.trailingAnchor.constraint(equalTo: layoutHost.trailingAnchor)
             ]
         }
         NSLayoutConstraint.activate(positionConstraints)
@@ -1350,10 +1355,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard isVisible, !canBecomeKey, isShortcutExpanded, keyboardRing.superview === row,
               abs(frame.midX - area.midX) <= 1, abs(frame.midY - area.midY) <= 1,
               area.insetBy(dx: -1, dy: -1).contains(frame), !searchQuery.isHidden,
+              rootView.bounds.insetBy(dx: -1, dy: -1).contains(rect),
+              rootView.bounds.insetBy(dx: -1, dy: -1).contains(searchIcon.convert(searchIcon.bounds, to: rootView)),
               searchQuery.stringValue == "smoke", searchCount.stringValue == String(windowRows.count),
               abs(rect.height - row.rowHeight * 1.5) <= 1,
               rootView.hitTest(point) === row else {
-            print("Centered zoom mismatch frame=\(frame) screen=\(area) canvas=\(canvas.frame) bounds=\(canvas.bounds) rect=\(rect) target=\(row.rowHeight * 1.5) hit=\(String(describing: rootView.hitTest(point))) selected=\(keyboardRing.superview === row) query=\(searchQuery.stringValue) count=\(searchCount.stringValue)")
+            print("Centered zoom mismatch frame=\(frame) screen=\(area) canvas=\(canvas.frame) host=\(layoutHost.frame) queryRect=\(searchIcon.convert(searchIcon.bounds, to: rootView)) rect=\(rect) target=\(row.rowHeight * 1.5) hit=\(String(describing: rootView.hitTest(point))) selected=\(keyboardRing.superview === row) query=\(searchQuery.stringValue) count=\(searchCount.stringValue)")
             print(smokeLayoutDescription)
             return false
         }
