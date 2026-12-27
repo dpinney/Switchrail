@@ -31,7 +31,7 @@ sed -e "s|/Applications|$apps|g" \
     -e '/if \[\[ "\${1:-}" == --update \]\]; then/a\
         echo "Running $0 under $PPID, expected $6" >&2\
         ps -p "$PPID" -o pid,comm >&2\
-        pgrep -x -u "$UID" Switchrail >&2 || true
+        pgrep -a -x -u "$UID" Switchrail >&2 || true
 ' \
     scripts/sign-locally.sh > "$bundle/Contents/Resources/update-locally.sh"
 cp scripts/RestartFixture.swift "$fixture/"

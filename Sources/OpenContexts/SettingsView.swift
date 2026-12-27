@@ -612,13 +612,19 @@ private struct UpdateSettings: View {
                     }
                 }
                 Spacer()
-                Button(L10n.text("Check for Updates…", language: language)) {
-                    updater.checkNow()
+                if updater.waitingVersion != nil {
+                    Button(L10n.text("Install and Restart", language: language)) { updater.installNow() }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button(L10n.text("Check for Updates…", language: language)) { updater.checkNow() }
+                        .disabled(!updater.canCheck || updater.isBusy)
                 }
-                .disabled(!updater.canCheck || updater.isBusy)
             }
             HStack(spacing: 8) {
-                if updater.isBusy {
+                if let version = updater.waitingVersion {
+                    Image(systemName: "checkmark.circle")
+                    Text(L10n.format("Version %@", version, language: language))
+                } else if updater.isBusy {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
                 }
                 Text(verbatim: updater.status).textSelection(.enabled)

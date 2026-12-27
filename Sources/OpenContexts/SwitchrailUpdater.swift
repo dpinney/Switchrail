@@ -25,6 +25,7 @@ final class SwitchrailUpdater: ObservableObject {
 
     @Published private(set) var status = ""
     @Published private(set) var isBusy = false
+    @Published private(set) var waitingVersion: String?
     @Published private(set) var canCheck = false
     @Published var automatic = UserDefaults.standard.object(forKey: preference) as? Bool ?? true {
         didSet {
@@ -88,7 +89,35 @@ final class SwitchrailUpdater: ObservableObject {
         }
     }
 
-    func checkNow() { check(background: false) }
+    func checkNow() {
+        if let waitingVersion {
+            if confirm(waitingVersion) { installNow() }
+        } else {
+            check(background: false)
+        }
+    }
+
+    // A user who opens Settings while an automatic update waits for idle
+    // can approve that same download without starting a second request.
+    func installNow() {
+        guard waitingVersion != nil, operation?.isCancelled == false else { return }
+        backgroundCheck = false
+        waitingVersion = nil
+    }
+
+    private func waitForIdle(_ version: String, limit: Int? = nil) async throws -> Bool {
+        defer { waitingVersion = nil }
+        var attempts = 0
+        while !canRestart(backgroundCheck) {
+            if let limit, attempts >= limit { return false }
+            if backgroundCheck { waitingVersion = version }
+            show("Waiting for Switchrail to be idle…")
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            attempts += 1
+        }
+        try Task.checkCancellation()
+        return true
+    }
 
     private func check(background: Bool) {
         guard canCheck, !isBusy else { return }
@@ -119,10 +148,7 @@ final class SwitchrailUpdater: ObservableObject {
                 show("Downloading and verifying the update…")
                 let archive = try await release.download(to: directory)
                 try Task.checkCancellation()
-                while !canRestart(background) {
-                    show("Waiting for Switchrail to be idle…")
-                    try await Task.sleep(nanoseconds: 5_000_000_000)
-                }
+                guard try await waitForIdle(release.version) else { return }
                 guard save() else { show("Save your group changes before updating."); return }
                 show("Signing with your saved Keychain identity…")
                 do {
@@ -134,11 +160,7 @@ final class SwitchrailUpdater: ObservableObject {
                     }
                     try Task.checkCancellation()
                     // Keychain may have prompted while staging. Give the user time to finish.
-                    for _ in 0..<40 where !canRestart(background) {
-                        show("Waiting for Switchrail to be idle…")
-                        try await Task.sleep(nanoseconds: 5_000_000_000)
-                    }
-                    guard canRestart(background), helper?.isRunning == true else {
+                    guard try await waitForIdle(release.version, limit: 100), helper?.isRunning == true else {
                         showDefaultStatus()
                         return
                     }

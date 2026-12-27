@@ -9,6 +9,8 @@ on:
       - 'Package.*'
       - 'scripts/build-app.sh'
       - 'scripts/*locally.sh'
+      - 'scripts/test-update-restart.sh'
+      - 'scripts/RestartFixture.swift'
       - 'scripts/package-installer.sh'
       - 'VERSION'
       - 'assets/AppIcon.*'
@@ -42,11 +44,11 @@ jobs:
           swift test
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
           dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
-      - name: Verify the signing identity survives a second install
+      - name: Verify local signing, rollback and a real AppKit restart
         if: ${{ !cancelled() && hashFiles('dist/Switchrail.app/Contents/MacOS/Switchrail') != '' }}
         run: |
           ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-sign-locally.sh dist/Switchrail.zip
+          bash scripts/test-update-restart.sh
   check:
     outputs:
       version: ${{ steps.release.outputs.version }}

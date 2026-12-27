@@ -4,7 +4,7 @@
 
 Switchrail is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
 
-[Download a fork build](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
+[Download the Mac installer](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
 
 ## In this fork
 
@@ -77,7 +77,7 @@ The window switcher defaults to most recently used order. You can continue selec
 | Active window highlight | Keeps the current window highlighted in the app bar with a blue background and white text |
 | Window activation | Attempts to restore minimized or hidden windows when activated |
 | Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
-| Native macOS app | Built with Swift, AppKit and SwiftUI. Use View Fork Builds to find updates. |
+| Native macOS app | Built with Swift, AppKit and SwiftUI. Automatic updates with local signing. |
 
 ### Saved window groups
 
@@ -99,16 +99,23 @@ Switchrail currently does not support trackpad switching gestures. Full-screen b
 
 Requires macOS 13 or later on Apple silicon or Intel. The [source build](#build-from-source) is also available.
 
-1. Quit Switchrail. In a successful [Mac app checks run](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml), download **Switchrail-universal-installer**. Extract the artifact and **Switchrail-Installer.zip**. Leave the inner **Switchrail.zip** closed beside the command file.
-2. Double-click **Install-Switchrail.command**. On first use, type `create` to generate a dedicated signing identity on this Mac or choose an existing signing identity by number. Follow any Keychain prompts.
+1. Quit Switchrail and unzip [Switchrail-Installer.zip](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip). Leave the inner **Switchrail.zip** closed beside the command file.
+2. Double-click **Install-Switchrail.command**. If you installed 0.10 with this installer, press Return to reuse your key. On first use, type `create` to generate a dedicated signing identity or select an existing identity by number. macOS may ask for permission to use the key.
 3. Open **Switchrail** in Applications. Check **Settings → General** for permission and shortcut status. You may need to approve the change from an ad hoc build once. **Show in Finder** identifies the running copy.
-4. On future updates, quit Switchrail, run the new installer and press Return. It uses the saved signing identity and checks the designated requirement before replacing the app. Installing the inner archive directly will replace your local signature.
 
 **Local signing.** The installer checks the packaged archive against its embedded SHA-256 and saves the previous app under `~/Library/Application Support/Switchrail/Local Signing/`. It keeps the dedicated private key in your login Keychain and records the certificate fingerprint and signing requirement separately. It stops if the saved signer is missing or the requirement changes. A Mac change, lost key, certificate change or privacy reset may require a new grant. Local signing does not provide Apple notarization. Gatekeeper can still block the download. Only use installers from sources you trust.
 
 **Permission names.** Look in Privacy & Security for **Accessibility** through macOS 26, **Device Control and Data Access** on 27.0–27.2, or **System & App Protection Override** on 27.3 and later. Follow the name shown by macOS. If offered a choice of apps, start with the apps you want to switch. Limited access may also limit global shortcuts. Switchrail does not need Full Disk Access. See [Apple’s permission guide](https://support.apple.com/en-us/149699) for the scope of each option.
 
-**Updates.** Use **View Fork Builds…** in the menu bar to open this fork’s GitHub Actions builds. This copy leaves the upstream Sparkle updater disabled. Quit older copies before launching the new app.
+### Automatic updates
+
+Starting with 0.11, the locally installed app checks [the stable channel](updates/stable.json) at startup and daily. **Settings → Updates** lets you turn it off or check now. A manual check asks before installing. If an update is waiting, choose **Install and Restart** to apply it now. An automatic restart waits for 30 seconds without keyboard or mouse activity, closed settings, no active switch or edit, and a successful save of pending group changes.
+
+Switchrail trusts the maintainers of **dpinney/Switchrail** and GitHub. A release must match the checked-in version, size, SHA-256, source commit and successful Mac build. The app checks the digest recorded in that run against the downloaded ZIP. An ordinary push, release upload or upstream Sparkle update cannot select a new version on its own. The app never sends your signing key, window titles or screenshots to the update service.
+
+The installed helper verifies the bundle identity, signs the new copy in a staging folder and checks the pinned certificate and designated requirement. It leaves the current app running if preparation fails. After a clean quit, the helper swaps apps and waits for the new version to acknowledge startup. If launch fails and the new process is gone, it restores and reopens the previous version. It will not replace a running process or silently retry a rolled-back release.
+
+Keep Switchrail at `/Applications/Switchrail.app`. The saved key must be available in your login Keychain and your account needs write access to Applications. The most recent automatic backup is `~/Library/Application Support/Switchrail/Local Signing/Previous-Update.zip`. If you need it, quit Switchrail, unzip that backup and restore the signed app to Applications. Keep the signing settings and key. Use **Settings → Updates** to check again.
 
 ## Use the sidebar from the keyboard
 
@@ -198,7 +205,16 @@ The app first matches windows by app identifier and document URL, falling back t
 Issues and pull requests are welcome.
 
 <details>
-<summary>Releases and signing</summary>
+<summary>Publishing a stable Switchrail update</summary>
+
+1. Bump `VERSION` to a higher three-part version. Push the reviewed change to `main`. [Mac app checks](.github/workflows/mac-checks.yml) builds a universal binary, runs the tests and exercises Keychain signing, cancellation and rollback. Only the publish job has write access. It creates a new `switchrail-vX.Y.Z` release once, then downloads both ZIPs again and checks their hashes.
+2. Review the release commit and the completed Actions run before promotion. Check that the release’s `stable.json` records that commit, run ID, version, payload byte count and the SHA-256 in the successful `Release <sha256>` job name. Do not replace an existing release.
+3. Commit the reviewed file as [updates/stable.json](updates/stable.json) on `main`. The [public update test](.github/workflows/update-smoke.yml) exercises discovery and download with no GitHub credentials, validates the bundle signature and compares the packaged helper with the exact source commit. Keep the referenced release, tag and workflow run available.
+
+</details>
+
+<details>
+<summary>Separate tag-based DMG workflow</summary>
 
 Pushing a `v*` tag triggers GitHub Actions to build a Universal DMG and publish the DMG, `SHA256SUMS.txt`, `appcast.xml` with an EdDSA signature for the DMG, and a matching Markdown release notes file to GitHub Releases. The notes are extracted from the current version in `CHANGELOG.md`. This fork does not start Sparkle or install from the original project’s appcast. The pipeline validates the release notes link and uploads every artifact before making the release public.
 

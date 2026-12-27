@@ -336,8 +336,10 @@ install_switchrail() (
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     [[ "$(uname -s)" == Darwin ]] || fail "Run this installer on macOS."
     if [[ "${1:-}" == --update ]]; then
+        # macOS pgrep excludes ancestors unless -a is set. This exact
+        # Switchrail PID must be the direct parent of the helper.
         [[ $# == 6 && "$0" == /Applications/Switchrail.app/Contents/Resources/update-locally.sh &&
-           "$6" == "$PPID" ]] && pgrep -x -u "$UID" Switchrail | grep -Fx "$PPID" >/dev/null \
+           "$6" == "$PPID" ]] && pgrep -a -x -u "$UID" Switchrail | grep -Fx "$PPID" >/dev/null \
             || fail "Update from inside Switchrail."
         install_switchrail "$2" "$3" /Applications "$HOME/Library/Application Support/Switchrail/Local Signing" \
             "$HOME/Library/Keychains/login.keychain-db" "$4" "$5" "$6"

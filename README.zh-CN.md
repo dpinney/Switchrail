@@ -4,7 +4,7 @@
 
 Switchrail 是**免费开源的 macOS 窗口切换器**，支持按应用名或窗口标题搜索，提供常驻应用栏和可保存的窗口分组。用 `⌘Tab` 在单个窗口之间切换，在侧边栏按任务整理窗口，并自定义键盘快捷键。全部功能免费，无需账户或订阅。
 
-[下载本分支的测试版](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) · [上游项目 Open Contexts](https://github.com/zshnb/open-contexts)
+[下载 Mac 安装包](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip) · [上游项目 Open Contexts](https://github.com/zshnb/open-contexts)
 
 ## 本分支的改动
 
@@ -85,10 +85,11 @@ Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真
 
 需要 macOS 13 或更高版本，支持 Intel 和 Apple 芯片。也可从源代码构建。
 
-1. 退出 Switchrail，在 [Mac app checks](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) 的成功记录中下载 **Switchrail-universal-installer**。解压下载文件和其中的 **Switchrail-Installer.zip**。保留内部的 **Switchrail.zip**，请勿单独解压。
-2. 双击 **Install-Switchrail.command**。首次安装时输入 `create` 在本机生成专用签名身份，或输入现有签名身份的编号。专用私钥保存在登录钥匙串中。
+1. 退出 Switchrail，解压 [Switchrail-Installer.zip](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip)。保留内部的 **Switchrail.zip**，请勿单独解压。
+2. 双击 **Install-Switchrail.command**。若已用安装程序安装过 0.10 版，按回车沿用原密钥。首次安装时输入 `create` 在本机生成专用签名身份，或输入现有签名身份的编号。专用私钥保存在登录钥匙串中。
 3. 从「应用程序」中启动 Switchrail，在「设置 → 通用」中检查授权和快捷键。更换旧版临时签名时可能需要再次授权。
-4. 更新时先退出，运行新安装程序并按回车。安装程序会核对签名身份、验证压缩包并备份旧版。若密钥丢失或签名要求改变，安装将停止。备份在 `~/Library/Application Support/Switchrail/Local Signing/`。本地签名未经 Apple 公证，系统仍有可能阻止打开。请只运行可信来源的安装程序。
+
+自 0.11 版起，安装在 `/Applications/Switchrail.app` 的应用会在启动时及每天检查 [稳定版本](updates/stable.json)。可在「设置 → 更新」中关闭自动更新或手动检查。若已有更新在等待，可点击「安装并重新启动」。自动更新会等待空闲时间，在关闭设置窗口、结束切换操作并保存分组后重启。Switchrail 信任 GitHub 和 dpinney/Switchrail 的维护者。更新程序核对成功构建的提交、版本、大小和 SHA-256，在本机使用已保存的签名身份签名。若密钥丢失或签名要求改变，安装将停止。最近一次自动更新的备份保存在 `~/Library/Application Support/Switchrail/Local Signing/Previous-Update.zip`。本地签名未经 Apple 公证，系统仍有可能阻止打开。请只运行可信来源的安装程序。
 
 请按照系统提示在「隐私与安全性」中操作。macOS 26 及更早版本使用「辅助功能」，27.0–27.2 使用 Device Control and Data Access，27.3 及以后版本使用 System & App Protection Override。若可选择应用，优先选择需要切换的应用。受限访问可能会影响全局快捷键。Switchrail 无需完全磁盘访问权限。详见 [Apple 权限说明](https://support.apple.com/en-us/149699)。
 

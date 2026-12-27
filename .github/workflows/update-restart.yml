@@ -1,14 +1,7 @@
 name: Test Switchrail restart
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/update-restart.yml'
-      - 'scripts/RestartFixture.swift'
-      - 'scripts/test-update-restart.sh'
-      - 'scripts/sign-locally.sh'
-      - 'Sources/OpenContexts/SwitchrailUpdater.swift'
+  # Also runs automatically as a release gate in mac-checks.yml.
   workflow_dispatch:
 
 permissions:
