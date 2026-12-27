@@ -489,7 +489,7 @@ enum PanelSmokeCheck {
         }
         sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                        alwaysVisible: true, fullscreen: false, position: .bottom,
-                       itemDisplayMode: .iconAndTitle)
+                       itemDisplayMode: .iconAndTitle, showsAppNames: true)
         sidebar.contentView?.layoutSubtreeIfNeeded()
         guard sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 240),
               sidebar.smokeShowsAppNames, sidebar.smokeEdgeTargetsAreValid,
@@ -697,15 +697,32 @@ enum PanelSmokeCheck {
         NSLog("Finished sidebar actions")
         print("Sidebar: 200 windows, 20 selection steps, all row identities preserved")
         sidebar.setSwitching(false)
+        // Same windows and position: toggle names, cross the layout breakpoint,
+        // then change the option during a drag.
+        let sampleRows = [GroupStore.ungroupedID: [windows[0]]]
+        for (width, names, height) in [(188, false, 25), (188, true, 25), (94, true, 40), (188, true, 25)] {
+            sidebar.update(groups: groups, windowsByGroup: sampleRows, alwaysVisible: true, fullscreen: false,
+                           showCreateGroup: false, sidebarWidth: CGFloat(width), showsAppNames: names, showsHeaders: false)
+            guard sidebar.smokeNaturalContentHeight == CGFloat(height), sidebar.smokeEdgeTargetsAreValid,
+                  sidebar.smokeShowsAppNames == names else { return fail("app name layout at width \(width), names=\(names)") }
+        }
+        sidebar.smokeBeginDrag()
+        sidebar.update(groups: groups, windowsByGroup: sampleRows, alwaysVisible: true, fullscreen: false,
+                       showCreateGroup: false, showsAppNames: false, showsHeaders: false)
+        sidebar.smokeEndDrag()
+        guard !sidebar.smokeShowsAppNames else { return fail("app name change during drag lost") }
+
         for mode in [WindowPreviewMode.snapshot, .live] {
             for position in SidebarPosition.allCases {
                 for display in SidebarItemDisplayMode.allCases {
                     let width = position == .left ? AppSettings.sidebarWidthRange.lowerBound : AppSettings.defaultSidebarWidth
                     sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                                    alwaysVisible: true, fullscreen: false, sidebarWidth: CGFloat(width),
-                                   position: position, itemDisplayMode: display, previewMode: mode)
+                                   position: position, itemDisplayMode: display, previewMode: mode,
+                                   showsAppNames: true, pins: [windows[0].id])
                     let height: CGFloat = position == .bottom ? 44 : (display == .icon ? 68 : 82)
                     guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeNaturalContentHeight == height,
+                          sidebar.smokeShowsAppNames == (display == .iconAndTitle),
                           sidebar.smokePreviewLayoutIsValid() else {
                         return fail("preview hit regions or no-permission fallback failed: \(mode) \(position) \(display)")
                     }
@@ -741,20 +758,45 @@ enum PanelSmokeCheck {
         panel.updateFocusedWindow("Safari")
         for (style, name) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
             panel.appearance = NSAppearance(named: name)
-            for layout in ["sidebar", "switcher", "bottom"] {
-                let switching = layout == "switcher"
+            for layout in ["sidebar", "switcher", "bottom", "names", "previews"] {
+                let previews = layout == "previews"
+                let switching = layout == "switcher" || previews
                 panel.update(groups: groups, windowsByGroup: rows, alwaysVisible: true, fullscreen: false,
                              showCreateGroup: !switching, verticalAlignment: .bottom,
                              sidebarWidth: switching ? 256 : 208, position: layout == "bottom" ? .bottom : .right,
-                             language: AppLanguage(rawValue: "en") ?? .system, pins: ["Terminal"])
+                             language: AppLanguage(rawValue: "en") ?? .system,
+                             previewMode: previews ? .snapshot : .off,
+                             showsAppNames: previews || layout == "names" || layout == "bottom", pins: ["Terminal"])
                 if switching {
                     panel.setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: 7, showCommandsHint: true)
                     panel.setSwitching(true)
                     panel.setKeyboardSelection(.window("Notes"))
                 }
+                if previews {
+                    // Synthetic captures only. No Screen Recording access needed on CI.
+                    panel.smokeSetPreviews([NSColor.systemBlue, .systemTeal, .systemGreen, .systemOrange,
+                                            .systemIndigo, .darkGray, .systemRed].map(samplePreview))
+                }
                 try exportView(view, to: directory, name: "\(layout)-\(style)")
                 panel.setSwitching(false)
             }
+        }
+    }
+
+    private static func samplePreview(_ accent: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 260, height: 160), flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            accent.withAlphaComponent(0.2).setFill()
+            NSRect(x: 0, y: 0, width: 64, height: 160).fill()
+            accent.setFill()
+            NSRect(x: 6, y: 114, width: 52, height: 14).fill()
+            NSRect(x: 76, y: 99, width: 172, height: 32).fill()
+            NSColor.lightGray.setFill()
+            for y in stride(from: 80, through: 20, by: -15) {
+                NSRect(x: 76, y: CGFloat(y), width: y == 20 ? 90 : 164, height: 6).fill()
+            }
+            return true
         }
     }
 

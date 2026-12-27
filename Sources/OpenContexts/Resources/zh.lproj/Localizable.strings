@@ -111,6 +111,8 @@
 "Enable groups" = "启用分组";
 "Start in group mode" = "默认以分组模式打开";
 "Pins" = "固定标记";
+"Show app names" = "显示应用名称";
+"Choose Icons and titles in Sidebar layout to show app names at the edge." = "在“应用栏布局”中选择“图标和标题”，以便在屏幕边缘显示应用名称。";
 "Show pin icons" = "显示固定图标";
 "Manage sidebar groups in Views" = "在“视图”中管理应用栏分组";
 "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order." = "拖动窗口可调整组内顺序，右键点按窗口可将其固定。任一操作都会在当前视图中启用已保存的顺序。两个视图共用固定位置和已保存的顺序。";

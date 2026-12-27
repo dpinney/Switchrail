@@ -306,6 +306,17 @@ struct SettingsView: View {
                     ))
                 }
                 GridRow {
+                    Text(L10n.text("Show app names", language: language))
+                    viewToggle("Show app names", in: "Sidebar", isOn: Binding(
+                        get: { settings.sidebarShowsAppNames }, set: settings.setSidebarShowsAppNames
+                    ))
+                    .disabled(settings.sidebarItemDisplayMode == .icon)
+                    .help(L10n.text("Choose Icons and titles in Sidebar layout to show app names at the edge.", language: language))
+                    viewToggle("Show app names", in: "Window switcher", isOn: Binding(
+                        get: { settings.switcherShowsAppNames }, set: settings.setSwitcherShowsAppNames
+                    ))
+                }
+                GridRow {
                     Text(L10n.text("Show pin icons", language: language))
                     viewToggle("Show pin icons", in: "Sidebar", isOn: Binding(
                         get: { settings.sidebarShowsPins }, set: settings.setSidebarShowsPins

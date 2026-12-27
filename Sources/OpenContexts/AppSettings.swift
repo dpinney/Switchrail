@@ -106,6 +106,8 @@ final class AppSettings: ObservableObject {
     @Published private(set) var switcherUsesSidebarOrder: Bool
     @Published private(set) var sidebarShowsPins: Bool
     @Published private(set) var switcherShowsPins: Bool
+    @Published private var sidebarAppNamesOverride: Bool?
+    @Published private var switcherAppNamesOverride: Bool?
     @Published private(set) var showWindowlessApps: Bool
     @Published private(set) var showUngrouped: Bool
     @Published private(set) var showCreateGroup: Bool
@@ -182,6 +184,8 @@ final class AppSettings: ObservableObject {
         switcherUsesSidebarOrder = defaults.bool(forKey: "switcherUsesSidebarOrder")
         sidebarShowsPins = defaults.object(forKey: "sidebarShowsPins") as? Bool ?? true
         switcherShowsPins = defaults.object(forKey: "switcherShowsPins") as? Bool ?? true
+        sidebarAppNamesOverride = defaults.object(forKey: "sidebarShowsAppNames") as? Bool
+        switcherAppNamesOverride = defaults.object(forKey: "switcherShowsAppNames") as? Bool
         sidebarGroupsEnabled = defaults.object(forKey: "sidebarGroupsEnabled") as? Bool ?? true
         switcherGroupsEnabled = defaults.object(forKey: "switcherGroupsEnabled") as? Bool ?? true
         startsInGroupMode = defaults.bool(forKey: "startsInGroupMode")
@@ -282,6 +286,20 @@ final class AppSettings: ObservableObject {
     func setSwitcherShowsPins(_ show: Bool) {
         switcherShowsPins = show
         defaults.set(show, forKey: "switcherShowsPins")
+    }
+
+    // Until explicitly changed, preserve the bottom bar's app line and compact sidebars.
+    var sidebarShowsAppNames: Bool { sidebarAppNamesOverride ?? (sidebarPosition == .bottom) }
+    var switcherShowsAppNames: Bool { switcherAppNamesOverride ?? (sidebarPosition == .bottom) }
+
+    func setSidebarShowsAppNames(_ show: Bool) {
+        sidebarAppNamesOverride = show
+        defaults.set(show, forKey: "sidebarShowsAppNames")
+    }
+
+    func setSwitcherShowsAppNames(_ show: Bool) {
+        switcherAppNamesOverride = show
+        defaults.set(show, forKey: "switcherShowsAppNames")
     }
 
     func setSidebarPosition(_ position: SidebarPosition) {
@@ -519,6 +537,17 @@ final class AppSettings: ObservableObject {
         guard bottom.sidebarPosition == .bottom,
               bottom.sidebarItemDisplayMode == .icon,
               defaults.string(forKey: "sidebarPosition") == SidebarPosition.bottom.rawValue else { return false }
+        guard bottom.sidebarShowsAppNames, bottom.switcherShowsAppNames else { return false }
+        bottom.setSidebarPosition(.left)
+        guard !bottom.sidebarShowsAppNames, !bottom.switcherShowsAppNames else { return false }
+        bottom.setSidebarShowsAppNames(true)
+        let edge = AppSettings(defaults: defaults)
+        guard edge.sidebarShowsAppNames, !edge.switcherShowsAppNames else { return false }
+        edge.setSidebarPosition(.bottom)
+        guard edge.sidebarShowsAppNames, edge.switcherShowsAppNames else { return false }
+        edge.setSwitcherShowsAppNames(false)
+        let bar = AppSettings(defaults: defaults)
+        guard bar.sidebarShowsAppNames, !bar.switcherShowsAppNames else { return false }
         defaults.set("left", forKey: "sidebarPosition")
         let settings = AppSettings(defaults: defaults)
         settings.setLanguage(.ja)

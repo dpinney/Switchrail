@@ -111,6 +111,8 @@
 "Enable groups" = "Activer les groupes";
 "Start in group mode" = "Ouvrir en mode groupe";
 "Pins" = "Épingles";
+"Show app names" = "Afficher le nom des apps";
+"Choose Icons and titles in Sidebar layout to show app names at the edge." = "Dans « Disposition de la barre latérale », choisissez « Icônes et titres » pour afficher le nom des apps au bord de l’écran.";
 "Show pin icons" = "Afficher les épingles";
 "Manage sidebar groups in Views" = "Gérer les groupes de la barre latérale dans Vues";
 "Drag to reorder windows within a group. Right-click a window to pin it. Either action turns on saved order in that view. Both views share pins and saved order." = "Faites glisser les fenêtres pour les réorganiser dans un groupe. Faites un clic droit sur une fenêtre pour l’épingler. Chaque action active l’ordre enregistré dans cette vue. Les deux vues partagent les fenêtres épinglées et l’ordre enregistré.";
