@@ -4,13 +4,17 @@
 
 Switchrail is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
 
-[Download a fork build](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
+[Download a fork build](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
 
 ## In this fork
 
-Open **Settings → Views** to choose how the sidebar and the keyboard switcher work. Each column controls one view. Both views use the same windows, groups, pins and saved arrangement.
+**One sidebar, three ways to use it.** Click at the screen edge. Hold **⌘Tab** to bring that same sidebar forward, type to filter and release Command to switch. For window commands, press **Return while still holding Command**, then release Command. Your selected window stays highlighted on the current desktop. For a window on another desktop, Return switches to it. **⌃⌘B** goes directly to commands on the display under the pointer.
 
-| Setting | Sidebar | Window switcher |
+In **Settings → General → Keyboard mode**, turn centering on or off and choose 100%, 125% or 150% zoom. Both shortcuts default to centered at 125%. Escape restores your edge placement, size and visibility. A bottom bar stays horizontal.
+
+Use **Settings → Views** to customize quick switching separately from the regular sidebar. Both use the same windows, pins and groups.
+
+| Setting | At the edge | Quick switch |
 | --- | --- | --- |
 | Window order | Saved order by default | Most recent first by default |
 | Groups | Show sections or one continuous list | Enable group navigation and optionally start inside the current group |
@@ -19,11 +23,11 @@ Open **Settings → Views** to choose how the sidebar and the keyboard switcher 
 
 **Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
 
-**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The bar switches to compact icons when titles no longer fit. Scroll with the mouse wheel or trackpad to reach overflow. Both panels use native Liquid Glass on macOS 26 with the current SDK and fall back to the system visual effect on older versions.
+**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The bar switches to compact icons when titles no longer fit. Scroll with the mouse wheel or trackpad to reach overflow. The sidebar uses native Liquid Glass on macOS 26 with the current SDK and falls back to the system visual effect on older versions.
 
 **Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
 
-**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin**, **Move to Group** or **Use Saved Order**. Drag within a group on the same desktop with search cleared. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
+**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin** or **Move to Group**. Drag in the unfiltered list on your current desktop. A filtered search, current-app list or multi-desktop list protects the unseen order. Editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
 
 **Previews are optional.** On macOS 14 or later, choose **Snapshot** for one image per reveal or **Live** for periodically refreshed thumbnails while visible. Both default to Off. Enable Screen Recording from the Views pane if you want previews. Switchrail keeps images in memory on this Mac and clears them when the panel hides. Ineligible windows and missing permissions fall back to app icons. Live mode can use more energy, especially on a persistent sidebar.
 
@@ -91,14 +95,16 @@ Switchrail recreates the app bar and window switcher experience of [Contexts](ht
 
 Switchrail currently does not support trackpad switching gestures. Full-screen behavior still needs verification in more real-world environments. See the [Mac window switcher comparison](https://opencontexts.app/compare/) to choose a tool that fits your workflow.
 
-## Try this fork
+## Install Switchrail
 
-Requires macOS 13 or later. The GitHub Actions test build is a universal, ad-hoc signed app without Apple notarization. Gatekeeper may block it. The [source build](#build-from-source) is another option.
+Requires macOS 13 or later on Apple silicon or Intel. The [source build](#build-from-source) is also available.
 
-1. Sign in to GitHub and open a successful [Mac app checks run](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml). Under Artifacts, download **Switchrail-universal-adhoc**. Extract both the artifact and the enclosed `Switchrail.zip`.
-2. Quit Open Contexts and older Switchrail copies. Move **Switchrail.app** to Applications, replacing the earlier build. Launch it from there. Disable the old login item if it starts another copy.
-3. Open **Switchrail → Settings → General → Open System Settings**. Follow the permission prompt for **Switchrail**. **Show in Finder** identifies the running copy. The old OpenContexts permission belongs to a different app identity. A new ad-hoc build may need approval again.
-4. Check **Granted** and **Running** in General. Choose **Restart Shortcuts** if needed. If you previously enabled login startup or window previews, check the login item and Screen Recording access separately.
+1. Quit Switchrail. In a successful [Mac app checks run](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml), download **Switchrail-universal-installer**. Extract the artifact and **Switchrail-Installer.zip**. Leave the inner **Switchrail.zip** closed beside the command file.
+2. Double-click **Install-Switchrail.command**. On first use, type `create` to generate a dedicated signing identity on this Mac or choose an existing signing identity by number. Follow any Keychain prompts.
+3. Open **Switchrail** in Applications. Check **Settings → General** for permission and shortcut status. You may need to approve the change from an ad hoc build once. **Show in Finder** identifies the running copy.
+4. On future updates, quit Switchrail, run the new installer and press Return. It uses the saved signing identity and checks the designated requirement before replacing the app. Installing the inner archive directly will replace your local signature.
+
+**Local signing.** The installer checks the packaged archive against its embedded SHA-256 and saves the previous app under `~/Library/Application Support/Switchrail/Local Signing/`. It keeps the dedicated private key in your login Keychain and records the certificate fingerprint and signing requirement separately. It stops if the saved signer is missing or the requirement changes. A Mac change, lost key, certificate change or privacy reset may require a new grant. Local signing does not provide Apple notarization. Gatekeeper can still block the download. Only use installers from sources you trust.
 
 **Permission names.** Look in Privacy & Security for **Accessibility** through macOS 26, **Device Control and Data Access** on 27.0–27.2, or **System & App Protection Override** on 27.3 and later. Follow the name shown by macOS. If offered a choice of apps, start with the apps you want to switch. Limited access may also limit global shortcuts. Switchrail does not need Full Disk Access. See [Apple’s permission guide](https://support.apple.com/en-us/149699) for the scope of each option.
 
@@ -115,6 +121,10 @@ Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sideb
 | Reorder a window or group | ⌥↑ ⌥↓ | ⌥← ⌥→ |
 | Move a window between groups | ⌥← ⌥→ | ⌥↑ ⌥↓ |
 
+- **J / K** select the next or previous item. **S** or **⌘F** starts a search. Type to filter in quick switch or search. A custom group shortcut takes priority during a modifier-held switch.
+- **H / L** tile the selected window to the left or right half of its own display. **C** centers it. These commands respect the menu bar and Dock.
+- **M / U** minimize or restore. **Z / F** toggle native zoom or full screen. Some apps restrict these commands.
+- **N**, **G** and **R** also work without Command in keyboard mode. Closing a window still requires **⌘W**.
 - **Tab** and **Shift–Tab** jump between groups in either layout. **Home** and **End** select the first or last item.
 - **Return** or **Space** activates the selection. On a group, this opens its most recent window on the current desktop.
 - **P** pins or unpins a window. Moving or pinning a window enables saved order in the sidebar.
@@ -130,9 +140,9 @@ Press and release **Control–Command–B** (`⌃⌘B`), or choose **Focus Sideb
 
 ## Usage
 
-- `⌘Tab`: Open the switcher for all windows. Press `Tab` again or `↓` to move forward; press `⇧Tab` or `↑` to move backward.
+- `⌘Tab`: Open the switcher for all windows. Press `Tab` again to move forward or `⇧Tab` to move backward. The arrows follow the bar’s orientation.
 - `Command + backtick`: Open the switcher for windows of the current app.
-- Group mode: With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Views or record a single shortcut for entering and leaving group mode under Shortcuts.
+- Group mode: On the bottom bar, swap the horizontal and vertical arrows below. With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Views or record a single shortcut for entering and leaving group mode under Shortcuts.
   Turn off **Enable groups** in the Window switcher column of Views to disable group mode while keeping sidebar groups.
 - Search: Open the switcher, hold its modifier, type an app name or window title, then release to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters; clearing the query restores the list. With no matches, releasing only closes the switcher. Search accepts Unicode text delivered directly by the keyboard, including accented letters. A full input-method composition window is unavailable. Chinese names and titles also match full toneless pinyin, such as `weixin` or `weix` for 微信.
 - `Esc`: Cancel switching. Release a modifier key of the shortcut to activate the selected window (`⌘` by default).
@@ -154,8 +164,8 @@ Requires macOS 13 or later and Xcode Command Line Tools with Swift 5.9 support.
 If you do not have an Apple developer certificate, build with ad-hoc signing:
 
 ```sh
-git clone https://github.com/dpinney/open-contexts.git
-cd open-contexts
+git clone https://github.com/dpinney/Switchrail.git
+cd Switchrail
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh
 dist/Switchrail.app/Contents/MacOS/Switchrail --self-check

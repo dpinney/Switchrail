@@ -4,16 +4,18 @@
 
 Switchrail 是**免费开源的 macOS 窗口切换器**，支持按应用名或窗口标题搜索，提供常驻应用栏和可保存的窗口分组。用 `⌘Tab` 在单个窗口之间切换，在侧边栏按任务整理窗口，并自定义键盘快捷键。全部功能免费，无需账户或订阅。
 
-[下载本分支的测试版](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) · [上游项目 Open Contexts](https://github.com/zshnb/open-contexts)
+[下载本分支的测试版](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) · [上游项目 Open Contexts](https://github.com/zshnb/open-contexts)
 
 ## 本分支的改动
+
+按住 **⌘Tab** 可在同一个应用栏中快速切换窗口。按住 Command 时按 **回车**，再松开 Command，即可保留所选窗口并使用键盘命令。也可直接按 **⌃⌘B**。在「设置 → 通用 → 键盘模式」中可单独选择是否居中和缩放比例（100%、125%、150%）。默认居中并缩放到 125%。按 Esc 恢复先前的位置与大小。
 
 在「设置 → 视图」中，可分别为应用栏与窗口切换器选择排序方式、分组、固定图标和预览。两个视图共用同一套分组、固定位置和已保存的顺序。应用栏默认使用已保存的顺序，切换器默认按最近使用时间排序。
 
 - **屏幕边缘。** 左右应用栏的整行和底部应用栏的整块区域均可点击。「＋」与「未分组」共用标题行。没有未分组窗口时，按钮单独出现在列表开头。左右应用栏默认底部对齐。要让最后一个窗口紧贴可用区域底边，请关闭「显示没有窗口的应用」，并避免在末尾保留空分组。可见的程序坞仍占用屏幕空间。
 - **固定位置。** 右键单击窗口可将其固定。打开 `⌘Tab` 后，可在同一桌面和分组内拖动窗口调整顺序。请先清空搜索框。跨组移动请使用右键菜单中的「移到分组」。固定或拖动时，当前视图自动切换为已保存的顺序。编辑时松开 Command 键，切换器会保持打开。按回车键切换或按 Escape 键关闭。
 - **预览。** macOS 14 及以上系统支持「快照」和「实时」预览，默认关闭。授权屏幕录制后，可在列表中显示缩略图。实时模式会定期刷新。图片仅保存在本机内存中，面板隐藏后清除。无法预览的窗口仍显示应用图标。
-- **外观。** 使用最新 SDK 构建时，macOS 26 上的两个面板均采用系统 Liquid Glass 效果，早期系统使用原生模糊材质。
+- **外观。** 使用最新 SDK 构建时，macOS 26 上的应用栏采用系统 Liquid Glass 效果，早期系统使用原生模糊材质。
 
 ## 在 Mac 上切换与整理窗口
 
@@ -79,14 +81,14 @@ Switchrail 复刻了 [Contexts](https://contexts.co/) 的应用栏和窗口切�
 
 Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真实环境中验证。可阅读 [Mac 窗口切换器对比](https://opencontexts.app/zh/compare/)，按自己的工作方式选择工具。
 
-## 试用本分支
+## 安装 Switchrail
 
-需要 macOS 13 或更高版本。测试版使用临时签名，未经 Apple 公证，可能被系统拦截。也可按下文说明从源代码构建。
+需要 macOS 13 或更高版本，支持 Intel 和 Apple 芯片。也可从源代码构建。
 
-1. 登录 GitHub，打开一次成功的 [Mac app checks](https://github.com/dpinney/open-contexts/actions/workflows/mac-checks.yml) 运行记录。在 Artifacts 下下载 **Switchrail-universal-adhoc**，解压后再解压其中的 `Switchrail.zip`。
-2. 退出 Open Contexts 和旧版 Switchrail。将 **Switchrail.app** 移到「应用程序」并替换旧版本，从该位置启动。如登录时仍会打开旧版，请禁用旧登录项。
-3. 在 Switchrail「设置 → 通用」中打开系统设置，按提示授权 **Switchrail**。「在访达中显示」可以定位当前运行的副本。旧版 OpenContexts 的权限不会转移到新的应用标识。使用临时签名的后续版本也可能需要重新授权。
-4. 在「通用」中确认已授权且快捷键正在运行。必要时点击「重新启动快捷键」。若曾启用登录启动或窗口预览，请另行检查登录项与录屏权限。
+1. 退出 Switchrail，在 [Mac app checks](https://github.com/dpinney/Switchrail/actions/workflows/mac-checks.yml) 的成功记录中下载 **Switchrail-universal-installer**。解压下载文件和其中的 **Switchrail-Installer.zip**。保留内部的 **Switchrail.zip**，请勿单独解压。
+2. 双击 **Install-Switchrail.command**。首次安装时输入 `create` 在本机生成专用签名身份，或输入现有签名身份的编号。专用私钥保存在登录钥匙串中。
+3. 从「应用程序」中启动 Switchrail，在「设置 → 通用」中检查授权和快捷键。更换旧版临时签名时可能需要再次授权。
+4. 更新时先退出，运行新安装程序并按回车。安装程序会核对签名身份、验证压缩包并备份旧版。若密钥丢失或签名要求改变，安装将停止。备份在 `~/Library/Application Support/Switchrail/Local Signing/`。本地签名未经 Apple 公证，系统仍有可能阻止打开。请只运行可信来源的安装程序。
 
 请按照系统提示在「隐私与安全性」中操作。macOS 26 及更早版本使用「辅助功能」，27.0–27.2 使用 Device Control and Data Access，27.3 及以后版本使用 System & App Protection Override。若可选择应用，优先选择需要切换的应用。受限访问可能会影响全局快捷键。Switchrail 无需完全磁盘访问权限。详见 [Apple 权限说明](https://support.apple.com/en-us/149699)。
 
@@ -103,6 +105,10 @@ Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真
 | 调整窗口或分组的顺序 | ⌥↑ ⌥↓ | ⌥← ⌥→ |
 | 将窗口移到其他分组 | ⌥← ⌥→ | ⌥↑ ⌥↓ |
 
+- **J / K** 选择下一项或上一项。按 **S** 或 **⌘F** 搜索。
+- **H / L** 将所选窗口移至左半屏或右半屏，**C** 使其居中。
+- **M / U** 最小化或还原，**Z / F** 切换缩放或全屏。部分应用不支持这些命令。
+- 在键盘模式下，**N**、**G**、**R** 也可单独使用。关闭窗口仍需 **⌘W**。
 - **Tab** 和 **Shift–Tab** 可在任意布局中切换分组。**Home** 和 **End** 选择第一项或最后一项。
 - **回车** 或 **空格** 打开所选项目。选中分组时，切换到该组在当前桌面最近使用的窗口。
 - **P** 固定或取消固定窗口。移动或固定窗口会让应用栏使用保存的顺序。
@@ -142,8 +148,8 @@ Switchrail 目前不支持触控板切换手势。全屏行为仍需在更多真
 没有 Apple 开发证书时，使用 ad-hoc 签名构建：
 
 ```sh
-git clone https://github.com/dpinney/open-contexts.git
-cd open-contexts
+git clone https://github.com/dpinney/Switchrail.git
+cd Switchrail
 swift test
 SIGNING_MODE=adhoc ./scripts/build-app.sh
 dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
