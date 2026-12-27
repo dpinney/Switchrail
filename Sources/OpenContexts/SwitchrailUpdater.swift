@@ -199,7 +199,9 @@ final class SwitchrailUpdater: ObservableObject {
         task.arguments = [Self.application + "/Contents/Resources/update-locally.sh",
                           "--update", archive.path, release.sha256, release.version,
                           version, String(ProcessInfo.processInfo.processIdentifier)]
+        // Keep Keychain's user context, without inheriting shell startup overrides.
         task.environment = ["HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
+                            "USER": NSUserName(), "LOGNAME": NSUserName(),
                             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
         task.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
         task.standardInput = input

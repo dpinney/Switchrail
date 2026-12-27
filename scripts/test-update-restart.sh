@@ -19,14 +19,16 @@ bundle="$fixture/build/Switchrail.app"
 sed -e '/^import OpenContextsCore$/d' \
     -e "s|/Applications/Switchrail.app|$target|g" \
     -e "s|FileManager.default.homeDirectoryForCurrentUser|URL(fileURLWithPath: \"$fixture\")|g" \
-    -e 's|NSHomeDirectory()|"'"$fixture"'"|g' \
     -e 's/task.standardError = FileHandle.nullDevice/task.standardError = FileHandle.standardError/' \
     -e 's|20_000_000_000|2_000_000_000|' \
     -e '/for try await line in output.fileHandleForReading.bytes.lines {/a\
                 NSLog("Helper output: %@", line)
 ' \
     Sources/OpenContexts/SwitchrailUpdater.swift > "$fixture/Coordinator.swift"
+# Keep the runner's real HOME so macOS codesign uses its normal Keychain
+# search list. Redirect only the app's two state paths into the disposable fixture.
 sed -e "s|/Applications|$apps|g" \
+    -e "s|\$HOME/Library/Application Support/Switchrail/Local Signing|$state|g" \
     -e "s|\$HOME/Library/Keychains/login.keychain-db|$test_keychain|g" \
     -e '/if \[\[ "\${1:-}" == --update \]\]; then/a\
         echo "Running $0 under $PPID, expected $6" >&2\
