@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-27
+
+### Fixed
+
+- **Open at login** now retries after refreshing the installed app’s registration. If macOS still reports “Operation not permitted,” Switchrail can add or remove its own entry in your account’s Login Items.
+- The checkbox reflects the state macOS confirms. If approval is required, **Open Login Items** takes you to System Settings.
+
+### 修复
+
+- 如果 macOS 提示“操作不被允许”，Switchrail 会刷新已安装应用的注册信息并重试。若仍然失败，它可在当前用户的登录项中添加或移除自身。
+- “登录时自动打开”复选框显示 macOS 确认的状态。如需批准，可直接打开系统设置中的登录项。
+
 ## [1.0.0] - 2026-12-27
 
 ### Switchrail 1.0

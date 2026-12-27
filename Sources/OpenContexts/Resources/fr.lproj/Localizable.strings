@@ -95,6 +95,12 @@
 "Open at login" = "Ouvrir à l’ouverture de session";
 "Allow OpenContexts in System Settings to finish turning this on." = "Autorisez Switchrail dans Réglages Système pour terminer l’activation.";
 "Open System Settings" = "Ouvrir Réglages Système";
+"Open Login Items" = "Ouvrir les éléments d’ouverture";
+"In Open at Login, click + and choose Switchrail from Applications." = "Dans « Ouvrir avec la session », cliquez sur + et choisissez Switchrail dans le dossier Applications.";
+"In Open at Login, select Switchrail and click − to remove it." = "Dans « Ouvrir avec la session », sélectionnez Switchrail et cliquez sur − pour le retirer de la liste.";
+"Checking login status…" = "Vérification du réglage d’ouverture de session…";
+"macOS didn’t confirm the change." = "macOS n’a pas confirmé la modification.";
+"Open Switchrail from Applications to change this setting." = "Ouvrez Switchrail depuis le dossier Applications pour modifier ce réglage.";
 "Could not change the login setting: %@" = "Impossible de modifier le réglage d’ouverture de session : %@";
 "Apps Without Windows" = "Apps sans fenêtre";
 "Show apps without windows" = "Afficher les apps sans fenêtre";

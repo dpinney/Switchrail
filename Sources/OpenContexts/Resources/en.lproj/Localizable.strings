@@ -95,6 +95,12 @@
 "Open at login" = "Open at login";
 "Allow OpenContexts in System Settings to finish turning this on." = "Allow Switchrail in System Settings to finish turning this on.";
 "Open System Settings" = "Open System Settings";
+"Open Login Items" = "Open Login Items";
+"In Open at Login, click + and choose Switchrail from Applications." = "In Open at Login, click + and choose Switchrail from Applications.";
+"In Open at Login, select Switchrail and click − to remove it." = "In Open at Login, select Switchrail and click − to remove it.";
+"Checking login status…" = "Checking login status…";
+"macOS didn’t confirm the change." = "macOS didn’t confirm the change.";
+"Open Switchrail from Applications to change this setting." = "Open Switchrail from Applications to change this setting.";
 "Could not change the login setting: %@" = "Could not change the login setting: %@";
 "Apps Without Windows" = "Apps Without Windows";
 "Show apps without windows" = "Show apps without windows";
