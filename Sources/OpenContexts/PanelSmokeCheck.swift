@@ -712,6 +712,12 @@ enum PanelSmokeCheck {
         sidebar.smokeEndDrag()
         guard !sidebar.smokeShowsAppNames else { return fail("app name change during drag lost") }
 
+        let shortTitle = WindowInfo(id: "short", appID: "test", appName: "Microsoft Outlook", title: "Inbox",
+                                    processID: ProcessInfo.processInfo.processIdentifier)
+        sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [shortTitle]], alwaysVisible: true,
+                       fullscreen: false, sidebarWidth: 208, showsAppNames: true)
+        guard sidebar.smokeAppNamesFit else { return fail("app name truncated next to a short title") }
+
         for mode in [WindowPreviewMode.snapshot, .live] {
             for position in SidebarPosition.allCases {
                 for display in SidebarItemDisplayMode.allCases {
@@ -763,7 +769,8 @@ enum PanelSmokeCheck {
                 let switching = layout == "switcher" || previews
                 panel.update(groups: groups, windowsByGroup: rows, alwaysVisible: true, fullscreen: false,
                              showCreateGroup: !switching, verticalAlignment: .bottom,
-                             sidebarWidth: switching ? 256 : 208, position: layout == "bottom" ? .bottom : .right,
+                             sidebarWidth: switching ? 256 : (layout == "names" ? 228 : 208),
+                             position: layout == "bottom" ? .bottom : .right,
                              language: AppLanguage(rawValue: "en") ?? .system,
                              previewMode: previews ? .snapshot : .off,
                              showsAppNames: previews || layout == "names" || layout == "bottom", pins: ["Terminal"])

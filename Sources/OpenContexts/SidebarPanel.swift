@@ -1639,6 +1639,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         !windowRows.isEmpty && windowRows.allSatisfy(\.smokeShowsAppName)
     }
 
+    var smokeAppNamesFit: Bool {
+        smokeShowsAppNames && windowRows.allSatisfy { $0.smokeAppNameFits }
+    }
+
     func smokeSetPreviews(_ images: [NSImage]) {
         for (row, image) in zip(windowRows, images) { row.preview?.displayPreview(image) }
     }
@@ -1990,13 +1994,17 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             } else {
                 // Follow a short title immediately. For long pairs reserve most of
                 // the available text width for the title and truncate independently.
+                let titleShare = titleLabel.widthAnchor.constraint(greaterThanOrEqualTo: widthAnchor,
+                                                                   multiplier: 0.58, constant: -32)
+                titleLabel.setContentHuggingPriority(.init(rawValue: 752), for: .horizontal)
+                titleShare.priority = .init(rawValue: 751)
                 label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
                 constraints += [
+                    titleShare,
                     titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
                     label.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
                     label.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
-                    label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -leading),
-                    label.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.42, constant: -20)
+                    label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -leading)
                 ]
             }
         } else {
@@ -2089,7 +2097,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             if activityMark.superview != nil {
                 activityMark.frame = bottom
                     ? NSRect(x: floor(bounds.midX) - 7, y: 2, width: 14, height: 2.5)
-                    : NSRect(x: 6, y: floor(bounds.midY) - 5, width: 2.5, height: 10)
+                    : NSRect(x: !showsTitle && preview != nil ? 2 : 6,
+                             y: floor(bounds.midY) - 5, width: 2.5, height: 10)
             }
         }
     }
@@ -2228,6 +2237,11 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             && (appLabel == nil || appLabel?.isHidden == !showsTitle)
     }
     fileprivate var smokeShowsTitle: Bool { showsTitle }
+    fileprivate var smokeAppNameFits: Bool {
+        guard let label = appLabel else { return false }
+        return label.frame.width + 1 >= label.intrinsicContentSize.width
+    }
+
     fileprivate var smokeShowsAppName: Bool {
         guard let label = appLabel, !label.isHidden, !titleLabel.isHidden else { return false }
         layoutSubtreeIfNeeded()
