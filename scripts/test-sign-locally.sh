@@ -33,7 +33,11 @@ security() {
     fi
 }
 if [[ "$archive" == --probe ]]; then
-    echo 'int main(void) {return 0;}' | xcrun clang -x c - -o "$root/Switchrail"
+    # Exercise both slices regardless of the runner architecture. verify_signer
+    # checks the signing identity on all architectures in the executable.
+    echo 'int main(void) {return 0;}' > "$root/probe.c"
+    xcrun clang -arch arm64 -arch x86_64 "$root/probe.c" -o "$root/Switchrail"
+    xcrun lipo "$root/Switchrail" -verify_arch arm64 x86_64
     fingerprint="$(create_identity "$test_keychain")"
     signing_choices "$test_keychain" | grep -F "$fingerprint " >/dev/null
     echo "Checking local signing on a clean executable."

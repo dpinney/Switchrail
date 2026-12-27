@@ -24,13 +24,13 @@ permissions:
 
 jobs:
   signing:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Exercise Keychain signing on a clean executable
+      - name: Exercise Keychain signing on a clean universal executable
         run: bash scripts/test-sign-locally.sh --probe
   earlier-macos:
     runs-on: macos-15-intel
