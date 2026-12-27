@@ -186,3 +186,4 @@
 "Save your group changes before updating." = "アップデートの前にグループの変更を保存してください。";
 "Install Switchrail %@?" = "Switchrail %@ をインストールしますか？";
 "Install and Restart" = "インストールして再起動";
+"GitHub’s request limit was reached. Try again later." = "GitHub のリクエスト上限に達しました。しばらくしてからもう一度お試しください。";

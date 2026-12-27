@@ -38,10 +38,20 @@ final class SwitchrailFeedIntegrationTests: XCTestCase {
     }
 
     // Run directly against GitHub by default. Shared CI Mac addresses can hit
-    // API limits, so CI fetches only the two JSON records on its Linux runner.
+    // API limits, so CI fetches only the three JSON records on its Linux runner.
     private func discover(_ expected: SwitchrailRelease) async throws -> SwitchrailRelease? {
+        do {
+            let candidate = try await SwitchrailRelease.check(currentVersion: "0.0.0")
+            print("Mac verified the live manifest, build and digest with the production client.")
+            return candidate
+        } catch SwitchrailRelease.Failure.rateLimit {
+            guard ProcessInfo.processInfo.environment["SWITCHRAIL_BUILD_RECORDS"] != nil else {
+                throw SwitchrailRelease.Failure.rateLimit
+            }
+            print("Mac runner API quota exhausted. Checking this run’s anonymous Linux responses on the Mac.")
+        }
         guard let path = ProcessInfo.processInfo.environment["SWITCHRAIL_BUILD_RECORDS"] else {
-            return try await SwitchrailRelease.check(currentVersion: "0.0.0")
+            throw VerificationError.feedMismatch
         }
         let folder = URL(fileURLWithPath: path)
         let runURL = "https://api.github.com/repos/dpinney/Switchrail/actions/runs/\(expected.runID)"
@@ -50,11 +60,10 @@ final class SwitchrailFeedIntegrationTests: XCTestCase {
         let attempt = try XCTUnwrap(record["run_attempt"] as? Int)
         let jobs = try Data(contentsOf: folder.appendingPathComponent("jobs.json"))
         return try await SwitchrailRelease.check(currentVersion: "0.0.0") { url, limit in
-            guard url.host == "api.github.com" else {
-                return try await SwitchrailRelease.GitHub.fetch(url, limit: limit)
-            }
             let data: Data
             switch url.absoluteString {
+            case "https://api.github.com/repos/dpinney/Switchrail/contents/updates/stable.json?ref=main":
+                data = try Data(contentsOf: folder.appendingPathComponent("stable.json"))
             case runURL: data = run
             case runURL + "/attempts/\(attempt)/jobs": data = jobs
             default: throw VerificationError.feedMismatch
@@ -65,8 +74,8 @@ final class SwitchrailFeedIntegrationTests: XCTestCase {
     }
 
     private func liveRelease(matching expected: SwitchrailRelease) async throws -> SwitchrailRelease {
-        // raw.githubusercontent.com may still be serving the previous main for a few minutes.
-        for delay in [0, 5, 15, 30, 60, 90, 120] {
+        // Allow for a short delay while the main branch advances.
+        for delay in [0, 10, 30] {
             try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
             do {
                 if let live = try await discover(expected),

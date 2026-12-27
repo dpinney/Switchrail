@@ -13,6 +13,7 @@ enum L10n {
 }
 
 struct SwitchrailRelease {
+    enum Failure: Error { case rateLimit }
     let version = "1.0.1"
     let sha256: String
     static func check(currentVersion: String) async throws -> Self? {

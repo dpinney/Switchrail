@@ -4,7 +4,7 @@ import XCTest
 final class SwitchrailReleaseTests: XCTestCase {
     private let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // abc
     private let commit = String(repeating: "a", count: 40)
-    private let manifestURL = "https://raw.githubusercontent.com/dpinney/Switchrail/main/updates/stable.json"
+    private let manifestURL = "https://api.github.com/repos/dpinney/Switchrail/contents/updates/stable.json?ref=main"
     private let runURL = "https://api.github.com/repos/dpinney/Switchrail/actions/runs/12345678901"
 
     private var manifest: String {
@@ -66,7 +66,7 @@ final class SwitchrailReleaseTests: XCTestCase {
         XCTAssertThrowsError(try SwitchrailRelease.validate(Data(oversized.utf8)))
     }
 
-    func testNoDowngradeOrAPIQuotaUsedWhenCurrent() async throws {
+    func testNoDowngradeOrExtraRequestsWhenCurrent() async throws {
         for version in ["0.11.0", "0.11.1", "0.12.0", "1.0.0"] {
             let result = try await SwitchrailRelease.check(currentVersion: version) { url, _ in
                 XCTAssertEqual(url.absoluteString, self.manifestURL)

@@ -12,7 +12,7 @@ public struct SwitchrailRelease: Sendable {
 
     private var verified = false
     private static let repository = "dpinney/Switchrail"
-    private static let manifestURL = URL(string: "https://raw.githubusercontent.com/\(repository)/main/updates/stable.json")!
+    private static let manifestURL = URL(string: "https://api.github.com/repos/\(repository)/contents/updates/stable.json?ref=main")!
     private static let manifestLimit = 4096
     typealias Fetch = (URL, Int) async throws -> Data
 
@@ -56,7 +56,7 @@ public struct SwitchrailRelease: Sendable {
         var release = try await validate(fetch(manifestURL, manifestLimit))
         guard let next = components(release.version), current.lexicographicallyPrecedes(next) else { return nil }
 
-        // An ordinary check costs no API quota. For a new version, bind the exact
+        // An ordinary check needs one request. For a new version, bind the exact
         // published digest to a successful job in the same workflow attempt.
         let run = URL(string: "https://api.github.com/repos/\(repository)/actions/runs/\(release.runID)")!
         let attempt = try await release.validateRun(fetch(run, 512 * 1024))
@@ -115,11 +115,12 @@ public struct SwitchrailRelease: Sendable {
         return file
     }
 
-    private enum Failure: LocalizedError {
-        case manifest, build, archive, response
+    public enum Failure: LocalizedError {
+        case manifest, build, archive, response, rateLimit
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
+            case .rateLimit: return "GitHub’s request limit was reached. Try again later."
             case .manifest: return "Invalid Switchrail release information."
             case .build: return "Couldn’t verify the Switchrail build on GitHub."
             case .archive: return "The download didn’t match the verified build."
@@ -158,12 +159,18 @@ public struct SwitchrailRelease: Sendable {
             var request = URLRequest(url: url)
             request.setValue("Switchrail-Updater", forHTTPHeaderField: "User-Agent")
             if url.host == "api.github.com" {
-                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                let accept = url == SwitchrailRelease.manifestURL
+                    ? "application/vnd.github.raw+json" : "application/vnd.github+json"
+                request.setValue(accept, forHTTPHeaderField: "Accept")
             }
             let (bytes, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  http.url == url || allowsRedirect(from: url, to: http.url),
-                  http.expectedContentLength <= Int64(limit) else { throw Failure.response }
+            guard let http = response as? HTTPURLResponse,
+                  http.url == url || allowsRedirect(from: url, to: http.url) else { throw Failure.response }
+            if http.statusCode == 429 ||
+                (http.statusCode == 403 && http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0") {
+                throw Failure.rateLimit
+            }
+            guard http.statusCode == 200, http.expectedContentLength <= Int64(limit) else { throw Failure.response }
             var data = Data()
             data.reserveCapacity(limit)
             for try await byte in bytes {

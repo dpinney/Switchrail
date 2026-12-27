@@ -175,6 +175,8 @@ final class SwitchrailUpdater: ObservableObject {
                     helper = nil
                     show("Couldn’t sign or install. Check your login Keychain and Applications permissions.")
                 }
+            } catch SwitchrailRelease.Failure.rateLimit {
+                show("GitHub’s request limit was reached. Try again later.")
             } catch {
                 show("Couldn’t verify the update. Try again later.")
             }

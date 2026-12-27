@@ -186,3 +186,4 @@
 "Save your group changes before updating." = "请先保存分组更改，然后再更新。";
 "Install Switchrail %@?" = "要安装 Switchrail %@ 吗？";
 "Install and Restart" = "安装并重新启动";
+"GitHub’s request limit was reached. Try again later." = "已达到 GitHub 请求次数上限。请稍后再试。";

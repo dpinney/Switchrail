@@ -13,44 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  transport:
-    runs-on: macos-15-intel
-    timeout-minutes: 4
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Check Foundation response statuses and sizes
-        run: |
-          sed '/let (bytes, response) = try await session.bytes(for: request)/a\
-                      if let h = response as? HTTPURLResponse { print("GET", url.host ?? "", "status",h.statusCode,"result",h.url?.host ?? "","equal",h.url == url,"size",h.expectedContentLength,"cap",limit,"mime",h.mimeType ?? "","server", h.value(forHTTPHeaderField: "Server") ?? "unknown") }
-          ' Sources/OpenContextsCore/SwitchrailRelease.swift > "$RUNNER_TEMP/API.swift"
-          cat > "$RUNNER_TEMP/Probe.swift" <<'SWIFT'
-          import Foundation
-          @main struct Probe {
-            static func main() async throws {
-              let m = try SwitchrailRelease.validate(Data(contentsOf: URL(fileURLWithPath: "updates/stable.json")))
-              let raw = "https://raw.githubusercontent.com/dpinney/Switchrail/main/updates/stable.json"
-              let api = "https://api.github.com/repos/dpinney/Switchrail/actions/runs/\(m.runID)"
-              let archive = "https://github.com/dpinney/Switchrail/releases/download/switchrail-v\(m.version)/Switchrail-\(m.version).zip"
-              await withTaskGroup(of: Void.self) { group in
-                for (endpoint,limit) in [(raw,4096),(api,524288),(archive,m.size)] {
-                  group.addTask {
-                    do {
-                      let bytes = try await SwitchrailRelease.GitHub.fetch(URL(string:endpoint)!,limit:limit)
-                      print("Verified response",endpoint,bytes.count)
-                    } catch { print("Transport failure",endpoint,error.localizedDescription) }
-                  }
-                }
-              }
-            }
-          }
-          SWIFT
-          swiftc -O -parse-as-library "$RUNNER_TEMP/API.swift" "$RUNNER_TEMP/Probe.swift" -o "$RUNNER_TEMP/check"
-          "$RUNNER_TEMP/check"
-          curl -sS -D - -A Switchrail-Updater 'https://raw.githubusercontent.com/dpinney/Switchrail/main/updates/stable.json' -o /dev/null | grep -iE '^(HTTP|Content-Length|Server:|Content-Type)'
   # The shared Mac runner pool regularly exhausts GitHub's anonymous API
-  # allowance. Capture the two public responses on Linux, still without a
+  # allowance. Capture the three public responses on Linux, still without a
   # token. The Mac client must validate the full responses before downloading.
   public-metadata:
     if: github.repository == 'dpinney/Switchrail' && github.ref == 'refs/heads/main'
@@ -60,12 +24,17 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Fetch both public build records anonymously
+      - name: Fetch the public feed and build records anonymously
         run: |
           set -euo pipefail
           runID="$(jq -er '.runID | numbers' updates/stable.json)"
           url="https://api.github.com/repos/dpinney/Switchrail/actions/runs/$runID"
           mkdir records
+          curl --fail --silent --show-error --max-time 30 --proto '=https' \
+            --user-agent Switchrail-Updater -H 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/dpinney/Switchrail/contents/updates/stable.json?ref=main' \
+            -o records/stable.json
+          cmp updates/stable.json records/stable.json
           fetch() {
             curl --fail --silent --show-error --max-time 30 --proto '=https' \
               --user-agent Switchrail-Updater -H 'Accept: application/vnd.github+json' \
@@ -101,6 +70,4 @@ jobs:
         env:
           SWITCHRAIL_LIVE_UPDATE: '1'
           SWITCHRAIL_BUILD_RECORDS: ${{ runner.temp }}/records
-        run: |
-          sed -i '' 's/0, 5, 15, 30, 60, 90, 120/0, 5/' Tests/OpenContextsCoreTests/SwitchrailFeedIntegrationTests.swift
-          swift test --filter SwitchrailFeedIntegrationTests
+        run: swift test --filter SwitchrailFeedIntegrationTests

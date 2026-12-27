@@ -186,3 +186,4 @@
 "Save your group changes before updating." = "Guarda los cambios de los grupos antes de actualizar.";
 "Install Switchrail %@?" = "¿Instalar Switchrail %@?";
 "Install and Restart" = "Instalar y reiniciar";
+"GitHub’s request limit was reached. Try again later." = "Se alcanzó el límite de solicitudes de GitHub. Inténtalo de nuevo más tarde.";
