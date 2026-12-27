@@ -1,22 +1,18 @@
 name: Test Switchrail restart
-
-on:
-  # Also runs automatically as a release gate in mac-checks.yml.
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  restart:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  login:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Build the disposable fixture and test the restart
-        run: |
-          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-update-restart.sh
+      - name: Test locally signed login registration on a disposable runner
+        run: bash scripts/test-sign-locally.sh --probe

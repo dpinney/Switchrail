@@ -42,6 +42,16 @@ if [[ "$archive" == --probe ]]; then
     rule="$(requirement "$root/Switchrail")"
     verify_signer "$root/Switchrail" "$fingerprint" "$rule"
     echo "Verified a dedicated Keychain identity."
+    [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+    app="$HOME/Applications/Switchrail.app"
+    [[ ! -e "$app" ]]
+    mkdir -p "$app/Contents/MacOS"
+    sed -n '/^<?xml/,/^<\/dict><\/plist>/p' scripts/build-app.sh | sed 's/\$version/1.0.0/g;s/\$build_number/1/g;s/\$sparkle_public_key/test/g' > "$app/Contents/Info.plist"
+    sed '/import OpenContextsCore/d' Sources/OpenContexts/LaunchAtLogin.swift > "$root/Controller.swift"
+    xcrun swiftc -parse-as-library -target x86_64-apple-macos13.0 scripts/LoginFixture.swift Sources/OpenContextsCore/LaunchAtLogin.swift "$root/Controller.swift" -o "$app/Contents/MacOS/Switchrail"
+    codesign -f -s "$fingerprint" --keychain "$test_keychain" "$app"
+    open -W -n --stdout "$root/result" --stderr "$root/errors" "$app"
+    cat "$root/result" "$root/errors"
     exit 0
 fi
 apps="$root/Test Applications"
