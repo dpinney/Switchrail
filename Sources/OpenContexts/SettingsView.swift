@@ -3,8 +3,13 @@ import CoreGraphics
 import OpenContextsCore
 import SwiftUI
 
+extension Notification.Name {
+    static let switchrailShowUpdates = Notification.Name("SwitchrailShowUpdates")
+}
+
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General"
+    case updates = "Updates"
     case views = "Views"
     case sidebar = "Sidebar"
     case shortcuts = "Shortcuts"
@@ -13,6 +18,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
+        case .updates: "arrow.down.circle"
         case .views: "rectangle.on.rectangle"
         case .sidebar: "sidebar.left"
         case .shortcuts: "keyboard"
@@ -34,6 +40,7 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             List(selection: $page) {
                 navigationItem(.general)
+                navigationItem(.updates)
                 Section(L10n.text("Features", language: language)) {
                     navigationItem(.views)
                     navigationItem(.sidebar)
@@ -49,6 +56,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 26) {
                         switch page {
                         case .general: generalSettings
+                        case .updates: UpdateSettings(language: language)
                         case .views: viewSettings
                         case .sidebar: sidebarSettings
                         case .shortcuts: shortcutSettings
@@ -57,6 +65,7 @@ struct SettingsView: View {
                     .padding(30)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .id(page)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
@@ -64,6 +73,9 @@ struct SettingsView: View {
         .tint(Color(nsColor: appAccentColor))
         .frame(width: 840, height: 600)
         .onChange(of: page) { _ in shortcuts.cancelRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: .switchrailShowUpdates)) { _ in
+            page = .updates
+        }
         .onDisappear { shortcuts.cancelRecording() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             shortcuts.cancelRecording()
@@ -575,6 +587,58 @@ struct SettingsView: View {
             }
         }
         return true
+    }
+}
+
+@MainActor
+private struct UpdateSettings: View {
+    private static let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    private let language: AppLanguage
+    @ObservedObject private var updater = SwitchrailUpdater.shared
+
+    init(language: AppLanguage) { self.language = language }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 12) {
+                Image(nsImage: Self.icon)
+                    .resizable().frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Switchrail").font(.title2).bold()
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text(L10n.format("Version %@", version, language: language))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button(L10n.text("Check for Updates…", language: language)) {
+                    updater.checkNow()
+                }
+                .disabled(!updater.canCheck || updater.isBusy)
+            }
+            HStack(spacing: 8) {
+                if updater.isBusy {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                }
+                Text(verbatim: updater.status).textSelection(.enabled)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(L10n.text("Install updates automatically", language: language), isOn: $updater.automatic)
+                    .toggleStyle(.checkbox)
+                Text(L10n.text("Switchrail checks at launch and once a day. When idle, it installs the update and restarts.", language: language))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.text("Switchrail trusts releases from dpinney/Switchrail on GitHub. Your Mac signs each update with the same key in Keychain.", language: language))
+                    .foregroundStyle(.secondary)
+                if let releases = URL(string: "https://github.com/dpinney/Switchrail/releases") {
+                    Link(L10n.text("View releases on GitHub", language: language), destination: releases)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

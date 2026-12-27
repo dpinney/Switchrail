@@ -48,6 +48,10 @@ jobs:
           ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
           bash scripts/test-sign-locally.sh dist/Switchrail.zip
   check:
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+      installer: ${{ steps.release.outputs.installer }}
     runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
@@ -77,9 +81,66 @@ jobs:
         run: |
           bash scripts/test-sign-locally.sh dist/Switchrail.zip
           bash scripts/package-installer.sh
+      - name: Identify the tested update and installer
+        id: release
+        run: |
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 dist/Switchrail.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "installer=$(shasum -a 256 dist/Switchrail-Installer.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Switchrail-universal-installer
           path: dist/Switchrail-Installer.zip
           retention-days: 14
           if-no-files-found: error
+
+  # Only this job can publish. No checkout or execution of repository code here.
+  # The app validates this job's digest, its commit, and its successful run.
+  publish:
+    name: Release ${{ needs.check.outputs.sha256 }}
+    needs: [signing, earlier-macos, check]
+    if: github.repository == 'dpinney/Switchrail' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    concurrency: release-switchrail
+    steps:
+      - name: Publish a new version once and record its stable feed entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA256: ${{ needs.check.outputs.sha256 }}
+          INSTALLER: ${{ needs.check.outputs.installer }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ && "$INSTALLER" =~ ^[0-9a-f]{64}$ ]]
+          tag="switchrail-v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag exists. Leaving it unchanged."
+            exit 0
+          fi
+          gh run download "$GITHUB_RUN_ID" --name Switchrail-universal-installer --dir .
+          echo "$INSTALLER  Switchrail-Installer.zip" | sha256sum --check
+          zip="Switchrail-$VERSION.zip"
+          unzip -p Switchrail-Installer.zip 'Install Switchrail/Switchrail.zip' > "$zip"
+          echo "$SHA256  $zip" | sha256sum --check
+          printf '%s  %s\n%s  %s\n' "$SHA256" "$zip" "$INSTALLER" Switchrail-Installer.zip > SHA256SUMS.txt
+          jq -n --arg version "$VERSION" --arg sha256 "$SHA256" --arg commit "$GITHUB_SHA" \
+            --argjson runID "$GITHUB_RUN_ID" --argjson size "$(stat -c %s "$zip")" \
+            '{version: $version, sha256: $sha256, size: $size, commit: $commit, runID: $runID}' > stable.json
+          cat stable.json
+          cat > notes.md <<'NOTES'
+          For a first install or to upgrade from 0.10, use **Switchrail-Installer.zip**. Quit Switchrail and run the included command once. It signs the app locally and can reuse your saved Keychain identity.
+
+          From 0.11 onward, use **Settings → Updates**. The separate versioned ZIP is the automatic updater payload. Opening it directly replaces your local signature. This build is not notarized by Apple.
+          NOTES
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Switchrail $VERSION" --notes-file notes.md \
+            "$zip" Switchrail-Installer.zip SHA256SUMS.txt stable.json
+          gh release download "$tag" --dir verify --pattern "$zip" --pattern Switchrail-Installer.zip
+          (cd verify && sha256sum --check ../SHA256SUMS.txt)
+          echo "Review this release and commit its stable.json to updates/stable.json to promote it."

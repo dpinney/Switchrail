@@ -94,40 +94,136 @@ require_quit() {
     fi
 }
 
-install_switchrail() (
-    local archive="$1" expected="$2" applications="$3" state="$4" keychain="$5"
-    local pin="$state/identity" app original
-    local choice choices identity name previous='' dr version backup='' count=0
-    # On errexit Bash unwinds function locals before running the subshell EXIT trap.
-    # Keep rollback paths in the subshell scope.
-    destination="$applications/Switchrail.app"
-    installed=''
-    [[ "$EUID" != 0 ]] || fail "Run this installer as your own user."
-    [[ "$expected" =~ ^[[:xdigit:]]{64}$ && -f "$archive" && ! -L "$archive" ]] || fail "Missing the matching Switchrail.zip."
-    [[ -w "$applications" && ! -L "$applications" ]] || fail "You need write access to $applications."
-    [[ -f "$keychain" ]] || fail "Unlock your login keychain and try again."
-    require_quit
-    stage="$(mktemp -d "$applications/.Switchrail.XXXXXXXX")"
-    app="$stage/new/Switchrail.app"
-    old="$stage/original/Switchrail.app"
-    trap '
-        if [[ -d "$old" && -z "$installed" ]]; then
+# Do not let a release redirect any codesign operation through a symlink.
+# The only links in Switchrail are the standard Sparkle framework links.
+check_links() {
+    local framework="$1/Contents/Frameworks/Sparkle.framework" link
+    find "$1" -type l -print0 > "$stage/links"
+    while IFS= read -r -d '' link; do
+        case "$link" in
+            "$framework"/Versions/Current)
+                [[ "$(readlink "$link")" == B ]] || fail "Unexpected framework version." ;;
+            "$framework"/Autoupdate|"$framework"/Updater.app|"$framework"/XPCServices|\
+            "$framework"/Sparkle|"$framework"/Modules|"$framework"/Headers|\
+            "$framework"/PrivateHeaders|"$framework"/Resources)
+                [[ "$(readlink "$link")" == "Versions/Current/${link##*/}" ]] || fail "Unexpected framework link." ;;
+            *) fail "Unexpected link inside Switchrail." ;;
+        esac
+    done < "$stage/links"
+}
+
+app_version() { plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist"; }
+
+newer_version() {
+    local format='^(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})$'
+    [[ "$1" =~ $format && "$2" =~ $format ]] || return 1
+    local major minor patch prev_major prev_minor prev_patch
+    IFS=. read -r major minor patch <<<"$1"
+    IFS=. read -r prev_major prev_minor prev_patch <<<"$2"
+    ((major <= 2147483647 && minor <= 2147483647 && patch <= 2147483647 &&
+        prev_major <= 2147483647 && prev_minor <= 2147483647 && prev_patch <= 2147483647)) || return 1
+    ((major > prev_major || (major == prev_major &&
+        (minor > prev_minor || (minor == prev_minor && patch > prev_patch)))))
+}
+
+wait_for_quit() {
+    local i
+    for ((i=0; i<180; i++)); do
+        if ! kill -0 "$1" 2>/dev/null; then return 0; fi
+        sleep 0.25
+    done
+    fail "Switchrail is still running."
+}
+
+start_update() {
+    local token i
+    token="$(uuidgen)"
+    local ack="$state/ready-$token"
+    [[ ! -e "$ack" && ! -L "$ack" ]] || fail "Unexpected update token."
+    open "$destination" --args --switchrail-updated "$token"
+    # Launch Services accepting a request doesn't mean the app initialized.
+    for ((i=0; i<180; i++)); do
+        if [[ -f "$ack" && -O "$ack" && ! -L "$ack" ]]; then
+            rm -f "$ack"
+            return 0
+        fi
+        sleep 0.25
+    done
+    fail "The updated app did not acknowledge startup."
+}
+
+finish_install() {
+    local result=$?
+    trap - EXIT INT TERM HUP
+    set +e
+    if [[ -z "$installed" ]]; then
+        if [[ -n "$restarting" ]]; then
+            printf '%s\n' "$restarting" > "$stage/failure"
+            mv -f "$stage/failure" "$settings/update-failed"
+            # Never displace a third-party replacement or a running app.
+            if [[ -d "$old" && -d "$destination" && ! -L "$destination" &&
+                  "$(stat -f '%d:%i' "$destination")" == "$candidate" ]] &&
+                  ! pgrep -x -u "$UID" Switchrail >/dev/null; then
+                mv "$destination" "$stage/rejected.app"
+            fi
+        fi
+        if [[ -d "$old" ]]; then
             if [[ -e "$destination" || -L "$destination" ]] || ! mv "$old" "$destination"; then
                 echo "The original app is safe at $old." >&2
                 exit 1
             fi
         fi
-        rm -rf "$stage"
-    ' EXIT
+        if [[ -n "$restarting" && -d "$destination" && ! -L "$destination" &&
+              "$(stat -f '%d:%i' "$destination")" == "$original" ]] &&
+              ! pgrep -x -u "$UID" Switchrail >/dev/null; then
+            open "$destination"
+        fi
+    fi
+    rm -rf "$stage"
+    exit "$result"
+}
+
+install_switchrail() (
+    local archive="$1" expected="$2" applications="$3" state="$4" keychain="$5"
+    local next="${6:-}" current="${7:-}" parent="${8:-}" reply
+    local pin="$state/identity" app
+    local choice choices identity name previous='' dr version backup='' count=0
+    # On errexit Bash unwinds function locals before running the subshell EXIT trap.
+    # Keep rollback paths in the subshell scope.
+    destination="$applications/Switchrail.app"
+    installed=''
+    restarting=''
+    settings="$state"
+    original=''
+    candidate=''
+    [[ "$EUID" != 0 ]] || fail "Run this installer as your own user."
+    [[ "$expected" =~ ^[[:xdigit:]]{64}$ && -f "$archive" && ! -L "$archive" ]] || fail "Missing the matching Switchrail.zip."
+    [[ -w "$applications" && ! -L "$applications" ]] || fail "You need write access to $applications."
+    [[ -f "$keychain" ]] || fail "Unlock your login keychain and try again."
+    if [[ $# == 5 ]]; then
+        require_quit
+    else
+        [[ $# == 8 && "$parent" =~ ^[1-9][0-9]*$ ]] && newer_version "$next" "$current" \
+            || fail "Expected a newer stable Switchrail version."
+        [[ -d "$destination" && -f "$pin" ]] || fail "Install with a saved identity before updating."
+    fi
+    stage="$(mktemp -d "$applications/.Switchrail.XXXXXXXX")"
+    app="$stage/new/Switchrail.app"
+    old="$stage/original/Switchrail.app"
+    trap finish_install EXIT
     trap 'exit 1' INT TERM HUP
     # Hash the same private copy we extract. Keep all Gatekeeper metadata intact.
     ditto "$archive" "$stage/Switchrail.zip"
     [[ "$(shasum -a 256 "$stage/Switchrail.zip" | cut -d' ' -f1)" == "$expected" ]] || fail "The ZIP does not match this installer."
+    unzip -Z1 "$stage/Switchrail.zip" | awk '/^(Switchrail\.app|__MACOSX)\// && !/(^|\/)\.\.(\/|$)/ {next} {exit 1}' \
+        || fail "Unexpected archive layout."
     ditto -x -k "$stage/Switchrail.zip" "$stage/new"
+    check_links "$app"
     verify_bundle "$app"
     is_adhoc "$app" || fail "Expected an ad hoc build."
-    version="$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")"
+    version="$(app_version "$app")"
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid Switchrail version."
+    [[ -z "$next" || "$next" == "$version" ]] || fail "Unexpected update version."
     [[ ! -L "$destination" && ! -L "$state" && ! -L "$pin" ]] || fail "Unexpected symbolic link."
     mkdir -p "$state"
     [[ -O "$state" ]] || fail "The signing settings belong to another user."
@@ -136,10 +232,14 @@ install_switchrail() (
         { IFS= read -r identity && IFS= read -r previous; } < "$pin" || fail "Incomplete signing settings."
         [[ "$identity" =~ ^[[:xdigit:]]{40}$ && -n "$previous" ]] || fail "Invalid signing settings."
     fi
+    if [[ -n "$next" ]]; then
+        [[ -n "$previous" && -d "$destination" && "$(app_version "$destination")" == "$current" ]] \
+            || fail "The installed app or its signing settings changed."
+    fi
     if [[ -e "$destination" ]]; then
         [[ -O "$destination" ]] || fail "The existing app belongs to another user."
         verify_bundle "$destination"
-        if ! is_adhoc "$destination"; then
+        if [[ -n "$next" ]] || ! is_adhoc "$destination"; then
             [[ -n "$previous" ]] || fail "This app is already signed by another installer. Keeping it."
             verify_signer "$destination" "$identity" "$previous"
         fi
@@ -155,8 +255,10 @@ install_switchrail() (
         name="$(printf '%s\n' "$choices" | sed -n "s/^$identity //p")"
         [[ -n "$name" ]] || fail "Saved signing certificate $identity unavailable. No replacement key was created."
         echo "Using $name."
-        read -r -p "Press Return to install or type q to cancel. " choice
-        [[ -z "$choice" ]] || fail "Cancelled."
+        if [[ -z "$next" ]]; then
+            read -r -p "Press Return to install or type q to cancel. " choice
+            [[ -z "$choice" ]] || fail "Cancelled."
+        fi
     else
         while read -r hash label; do
             [[ -n "$hash" ]] || continue
@@ -192,17 +294,38 @@ install_switchrail() (
     fi
 
     if [[ -n "$original" ]]; then
-        backup="$(mktemp -d "$state/Backup.XXXXXXXX")/Switchrail.zip"
+        if [[ -n "$next" ]]; then
+            backup="$stage/previous.zip"
+        else
+            backup="$(mktemp -d "$state/Backup.XXXXXXXX")/Switchrail.zip"
+        fi
         ditto -c -k --keepParent "$destination" "$backup"
         unzip -tq "$backup" >/dev/null
-        echo "Previous app saved to $backup"
         mkdir "$stage/original"
+        if [[ -n "$next" ]]; then
+            [[ ! -d "$state/Previous-Update.zip" && ! -L "$state/Previous-Update.zip" ]] || fail "Unexpected backup path."
+            candidate="$(stat -f '%d:%i' "$app")"
+            echo SWITCHRAIL_READY
+            IFS= read -r -t 300 reply && [[ "$reply" == GO ]] || fail "Cancelled."
+            exec </dev/null >/dev/null 2>&1
+            restarting="$next"
+            wait_for_quit "$parent"
+            verify_bundle "$destination"
+            verify_signer "$destination" "$identity" "$previous"
+            cmp "$pin" <(printf '%s\n%s\n' "$identity" "$previous")
+            verify_bundle "$app"
+            verify_signer "$app" "$identity" "$previous"
+            mv -f "$backup" "$state/Previous-Update.zip"
+        else
+            echo "Previous app saved to $backup"
+        fi
         require_quit
         [[ ! -L "$destination" && "$(stat -f '%d:%i' "$destination")" == "$original" ]] || fail "The existing app changed."
         mv "$destination" "$old"
     fi
     [[ ! -e "$destination" && ! -L "$destination" ]] || fail "Another install appeared."
     mv "$app" "$destination"
+    if [[ -n "$next" ]]; then start_update; fi
     installed=yes
     echo "Installed $destination. Open it from Applications."
     if [[ -z "$previous" ]]; then
@@ -212,6 +335,14 @@ install_switchrail() (
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     [[ "$(uname -s)" == Darwin ]] || fail "Run this installer on macOS."
+    if [[ "${1:-}" == --update ]]; then
+        [[ $# == 6 && "$0" == /Applications/Switchrail.app/Contents/Resources/update-locally.sh &&
+           "$6" == "$PPID" ]] && pgrep -x -u "$UID" Switchrail | grep -Fx "$PPID" >/dev/null \
+            || fail "Update from inside Switchrail."
+        install_switchrail "$2" "$3" /Applications "$HOME/Library/Application Support/Switchrail/Local Signing" \
+            "$HOME/Library/Keychains/login.keychain-db" "$4" "$5" "$6"
+        exit
+    fi
     install_switchrail "$(cd "$(dirname "$0")" && pwd)/Switchrail.zip" '@SWITCHRAIL_ZIP_SHA256@' \
         /Applications "$HOME/Library/Application Support/Switchrail/Local Signing" "$HOME/Library/Keychains/login.keychain-db"
 fi

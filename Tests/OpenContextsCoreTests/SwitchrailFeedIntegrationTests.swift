@@ -1,0 +1,78 @@
+import Foundation
+import OpenContextsCore
+import XCTest
+
+final class SwitchrailFeedIntegrationTests: XCTestCase {
+    private let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    func testPublicUpdateMatchesPublishedBuild() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SWITCHRAIL_LIVE_UPDATE"] == "1",
+                          "The live feed check runs only when publishing a stable update.")
+        let manifest = root.appendingPathComponent("updates/stable.json")
+        let expected = try SwitchrailRelease.validate(Data(contentsOf: manifest))
+        let release = try await liveRelease(matching: expected)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let archive = try await release.download(to: folder)
+        let unpacked = folder.appendingPathComponent("unpacked")
+        let app = unpacked.appendingPathComponent("Switchrail.app")
+
+        // Inspect the shipped bytes. Never run the downloaded app or its helper.
+        try run("/usr/bin/ditto", ["-x", "-k", archive.path, unpacked.path])
+        try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", "--all-architectures", app.path])
+        let plist = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        let info = try XCTUnwrap(try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any])
+        XCTAssertEqual(info["CFBundleIdentifier"] as? String, "com.dpinney.Switchrail")
+        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, expected.version)
+        XCTAssertEqual(info["CFBundleExecutable"] as? String, "Switchrail")
+
+        let helper = app.appendingPathComponent("Contents/Resources/update-locally.sh")
+        let source = try run("/usr/bin/git", ["show", "\(expected.commit):scripts/sign-locally.sh"])
+        XCTAssertFalse(source.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: helper), source)
+    }
+
+    private func liveRelease(matching expected: SwitchrailRelease) async throws -> SwitchrailRelease {
+        // raw.githubusercontent.com may still be serving the previous main for a few minutes.
+        for delay in [0, 5, 15, 30, 60, 90, 120] {
+            try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+            do {
+                if let live = try await SwitchrailRelease.check(currentVersion: "0.0.0"),
+                   live.version == expected.version, live.sha256 == expected.sha256,
+                   live.commit == expected.commit, live.size == expected.size, live.runID == expected.runID {
+                    return live
+                }
+                print("Waiting for GitHub to serve the published manifest.")
+            } catch {
+                try Task.checkCancellation()
+                print("Live update check failed: \(error.localizedDescription)")
+            }
+        }
+        throw VerificationError.feedMismatch
+    }
+
+    private enum VerificationError: Error {
+        case feedMismatch
+        case commandFailed(String, Int32)
+    }
+
+    @discardableResult
+    private func run(_ tool: String, _ arguments: [String]) throws -> Data {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.currentDirectoryURL = root
+        process.standardOutput = output
+        try process.run()
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw VerificationError.commandFailed(tool, process.terminationStatus)
+        }
+        return bytes
+    }
+}

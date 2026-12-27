@@ -1,0 +1,26 @@
+name: Verify public Switchrail update
+
+on:
+  push:
+    branches: [main]
+    paths: ['updates/stable.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'dpinney/Switchrail' && github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # Compare the packaged helper against its exact release commit.
+          fetch-depth: 0
+      - name: Verify the live feed, download and signed bundle
+        env:
+          SWITCHRAIL_LIVE_UPDATE: '1'
+        run: swift test --filter SwitchrailFeedIntegrationTests

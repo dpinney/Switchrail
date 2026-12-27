@@ -97,3 +97,78 @@ mv() {
 expect_failure "$expected"
 [[ -f "$root/tested-rollback" ]]
 echo "Verified stable signing across distinct builds, package mismatch, changed identity and install rollback."
+unset -f mv
+
+# Exercise the same staged, noninteractive update path. Mock only launching
+# the GUI app and accelerating the timeout. Real codesign and Keychain above.
+current="$(app_version "$target")"
+next="100000.0.0"
+newer_version "$next" "$current"
+newer_version 1.10.0 1.9.99
+for bad in 1.9.99 1.8.1 1.10 1.010.0 1.10.0-beta 2147483648.0.0; do
+    if newer_version "$bad" 1.9.99; then fail "Accepted unexpected version $bad."; fi
+done
+plutil -replace CFBundleShortVersionString -string "$next" "$second/Contents/Info.plist"
+codesign --force --sign - "$second"
+archive="$root/rebuild/Update.zip"
+ditto -c -k --keepParent "$second" "$archive"
+expected="$(digest "$archive")"
+true &
+departed=$!
+wait "$departed"
+launch=success
+open() {
+    [[ "$1" == "$target" ]] || return 1
+    if [[ $# == 1 ]]; then
+        touch "$root/relaunched"
+        return 0
+    fi
+    [[ "$2" == "--args" && "$3" == "--switchrail-updated" && -n "$4" ]] || return 1
+    touch "$root/launch-attempt"
+    case "$launch" in
+        success) touch "$state/ready-$4" ;;
+        no-ack) return 0 ;;
+        failed) return 1 ;;
+    esac
+}
+sleep() { :; }
+run_update() {
+    install_switchrail "$archive" "$1" "$apps" "$state" "$test_keychain" "$2" "$current" "$departed"
+}
+expect_rejected_update() {
+    local status
+    set +e
+    (set -e; run_update "$1" "$2" <<<"$3") > "$root/handshake"
+    status=$?
+    set -e
+    [[ "$status" != 0 && "$(code_hash "$target")" == "$second_hash" ]] || fail "Unsafe update."
+    verify_bundle "$target"
+}
+expect_rejected_update "$expected" "$current" GO
+expect_rejected_update "$expected" "100000.0.1" GO
+expect_rejected_update "$(printf '%064d' 0)" "$next" GO
+rm "$state/identity"
+expect_rejected_update "$expected" "$next" GO
+[[ ! -e "$state/identity" ]]
+printf '%040d\n%s\n' 0 "$first_dr" > "$state/identity"
+expect_rejected_update "$expected" "$next" GO
+cp "$root/first-pin" "$state/identity"
+expect_rejected_update "$expected" "$next" CANCEL
+grep -Fx SWITCHRAIL_READY "$root/handshake"
+[[ ! -e "$root/launch-attempt" && ! -e "$state/update-failed" && ! -e "$root/relaunched" ]]
+for launch in failed no-ack; do
+    expect_rejected_update "$expected" "$next" GO
+    [[ -f "$root/launch-attempt" && -f "$root/relaunched" && "$(<"$state/update-failed")" == "$next" ]]
+    rm "$root/launch-attempt" "$root/relaunched" "$state/update-failed"
+done
+launch=success
+run_update "$expected" "$next" <<<GO > "$root/handshake"
+grep -Fx SWITCHRAIL_READY "$root/handshake"
+[[ -f "$root/launch-attempt" && ! -e "$root/relaunched" && ! -e "$state/update-failed" ]]
+[[ "$(app_version "$target")" == "$next" && "$(code_hash "$target")" != "$second_hash" ]]
+verify_bundle "$target"
+verify_signer "$target" "$(head -1 "$root/first-pin")" "$first_dr"
+cmp "$state/identity" "$root/first-pin"
+ditto -x -k "$state/Previous-Update.zip" "$root/previous"
+[[ "$(code_hash "$root/previous/Switchrail.app")" == "$second_hash" ]]
+echo "Verified automatic local signing, version checks, cancellation, launch rollback, startup acknowledgement and backup."

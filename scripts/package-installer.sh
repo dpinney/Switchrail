@@ -22,8 +22,11 @@ Switchrail for macOS
    You may need to grant access once when switching from an ad hoc build.
 
 Updates
-Quit Switchrail and run the new installer on the same Mac. Press Return to reuse the
-saved key. Installing the inner ZIP directly would replace your local signature.
+If you already installed Switchrail with this installer, press Return to reuse your key.
+Future updates from dpinney/Switchrail on GitHub install automatically when idle.
+Use Settings → Updates for manual checks or to turn this off. Keep the saved key
+and the app in /Applications. macOS may ask to let codesign use your key.
+Installing the inner ZIP directly would replace your local signature.
 
 Local signing keeps the private key in your login Keychain. The installer verifies
 the archive and signer, keeps a backup, and leaves Gatekeeper and privacy settings

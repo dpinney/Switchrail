@@ -169,6 +169,9 @@ fi
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sparkle_framework" "$app/Contents/Frameworks/Sparkle.framework"
 
+# Seal the update helper inside the current app's signature before distribution.
+cp scripts/sign-locally.sh "$app/Contents/Resources/update-locally.sh"
+chmod 644 "$app/Contents/Resources/update-locally.sh"
 cp assets/AppIcon.icns "$app/Contents/Resources/Switchrail.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

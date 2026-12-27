@@ -56,6 +56,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.setIncludeAllSpaces(settings.showWindowsFromAllDesktops)
         windowService.start()
         if !windowService.hasAccessibility || !shortcuts.isRunning || groupStore.isReadOnly { showSettings() }
+        SwitchrailUpdater.shared.start(
+            language: { [weak self] in self?.settings.language ?? .system },
+            canRestart: { [weak self] automatic in
+                guard let self, self.session == nil, self.sidebarKeyboard.panel == nil,
+                      NSApp.modalWindow == nil, self.shortcuts.recordingTarget == nil,
+                      !self.sidebars.values.contains(where: { $0.isEditingMenu || $0.isEditingDrag }),
+                      NSEvent.pressedMouseButtons == 0 else { return false }
+                if !automatic { return true }
+                let input: [CGEventType] = [.keyDown, .flagsChanged, .mouseMoved, .scrollWheel,
+                                            .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged]
+                return self.settingsWindow?.isVisible != true && input.allSatisfy {
+                    CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) >= 30
+                }
+            },
+            save: { [weak self] in self?.groupStore.prepareToQuit() == true }
+        )
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -81,6 +97,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.stop()
         groupStore.flushPendingChanges()
         sidebars.values.forEach { $0.close() }
+        SwitchrailUpdater.shared.willTerminate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -612,6 +629,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         addAction("Restart Shortcuts", #selector(restartShortcuts))
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
+        addAction("Check for Updates…", #selector(checkForUpdates))
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
                      action: #selector(showBuilds), keyEquivalent: "").target = self
         menu.addItem(withTitle: L10n.text("Accessibility Settings…", language: settings.language), action: #selector(requestAccessibility), keyEquivalent: "")
@@ -637,6 +655,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func restartShortcuts() {
         if !shortcuts.restart() { showSettings() }
+    }
+
+    @objc private func checkForUpdates() {
+        showSettings()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .switchrailShowUpdates, object: nil)
+            SwitchrailUpdater.shared.checkNow()
+        }
     }
 
     // The upstream Sparkle feed would replace this fork and its saved-order controls.
