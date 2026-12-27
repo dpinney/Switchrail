@@ -1,49 +1,42 @@
 import AppKit
-import CoreServices
 import ServiceManagement
+
+// Simulate EPERM only at the two SMAppService write calls. The controller,
+// refresh, current-user login item and all status reads use real system APIs.
+final class Denied: LoginItemRegistry {
+    let real = MainAppLoginItem()
+    var status: LaunchAtLoginStatus { real.status }
+    func register() throws { throw POSIXError(.EPERM) }
+    func unregister() throws { throw POSIXError(.EPERM) }
+    func refreshApplicationRegistration() -> Bool { real.refreshApplicationRegistration() }
+    func setSessionLoginItem(_ enabled: Bool) -> Bool {
+        print("session write", enabled)
+        return real.setSessionLoginItem(enabled)
+    }
+}
 
 @main
 struct LoginFixture {
     @MainActor static func main() {
         setbuf(stdout, nil)
         _ = NSApplication.shared
-        print("refresh bundle", LSRegisterURL(Bundle.main.bundleURL as CFURL, true))
-        let item = MainAppLoginItem()
-        print("before:", item.status)
-        guard item.status != .enabled && item.status != .requiresApproval else { exit(1) }
-        for attempt in 1...1 {
-            do { try item.register(); print("register ok", attempt) }
-            catch { print("register failed", error as NSError) }
-            for delay in [0.0, 0.3, 1.0] {
-                if delay > 0 { RunLoop.current.run(until: Date().addingTimeInterval(delay)) }
-                print("after register", delay, item.status)
+        let fake = Denied()
+        print("start", fake.status, Bundle.main.bundleURL.path)
+        guard !LaunchAtLoginState(status: fake.status).isRegistered else { exit(2) }
+        defer { _ = fake.real.setSessionLoginItem(false) }
+        for registry in [fake as LoginItemRegistry, fake.real as LoginItemRegistry] {
+            let controller = LaunchAtLoginController(registry: registry)
+            for enabled in [true, true, false, false] {
+                controller.setEnabled(enabled)
+                RunLoop.current.run(until: Date().addingTimeInterval(2.0))
+                controller.refresh()
+                let reopened = LaunchAtLoginController(registry: fake.real)
+                print("request", enabled, "system", fake.status, "state", controller.state, "reopened", reopened.state)
+                guard fake.status == (enabled ? .enabled : fake.status), controller.state.isOn == enabled,
+                      !controller.state.needsApproval, reopened.state.isOn == enabled, !controller.checking,
+                      !controller.unconfirmed, controller.state.errorDescription == nil else { return }
             }
-            do { try item.unregister(); print("unregister ok") }
-            catch { print("unregister failed", error as NSError) }
-            print("after unregister", item.status)
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            print("after 1 second", item.status)
         }
-
-        guard let list = LSSharedFileListCreate(nil, kLSSharedFileListSessionLoginItems.takeUnretainedValue(), nil)?.takeRetainedValue() else { print("cannot get list"); return }
-        print("retrieved list")
-        let url = Bundle.main.bundleURL
-        func readList() {
-            guard let entries = LSSharedFileListCopySnapshot(list, nil)?.takeRetainedValue() as? [LSSharedFileListItem] else { print("cannot read list"); return }
-            print("read entries", entries.count)
-            for entry in entries {
-                if let entryURL = LSSharedFileListItemCopyResolvedURL(entry, 3, nil)?.takeRetainedValue() as URL?, entryURL.standardizedFileURL.path == url.path { print("list entry found") }
-            }
-            print("read list count", entries.count, item.status)
-        }
-        readList()
-        guard let entry = appendLoginItem(list, url as CFURL) else { print("could not add"); return }
-        print("added session item")
-        readList()
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
-        readList()
-        print("remove",LSSharedFileListItemRemove(list,entry))
-        readList()
         print("finished")
     }
 }
