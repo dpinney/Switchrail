@@ -41,7 +41,13 @@ final class RestartFixture: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         let coordinator = SwitchrailUpdater.shared
-        subscription = coordinator.$status.sink { NSLog("Update test: %@", $0) }
+        subscription = coordinator.$status.sink { message in
+            NSLog("Update test: %@", message)
+            if message.hasPrefix("Couldn’t") {
+                try? Data().write(to: fixture.appendingPathComponent("failed"))
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        }
         coordinator.start(language: { .system }, canRestart: { _ in true }, save: { true })
         precondition(coordinator.canCheck && coordinator.automatic)
         if CommandLine.arguments.contains("--switchrail-updated") {

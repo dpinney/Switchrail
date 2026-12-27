@@ -20,9 +20,19 @@ sed -e '/^import OpenContextsCore$/d' \
     -e "s|/Applications/Switchrail.app|$target|g" \
     -e "s|FileManager.default.homeDirectoryForCurrentUser|URL(fileURLWithPath: \"$fixture\")|g" \
     -e 's|NSHomeDirectory()|"'"$fixture"'"|g' \
+    -e 's/task.standardError = FileHandle.nullDevice/task.standardError = FileHandle.standardError/' \
+    -e 's|20_000_000_000|2_000_000_000|' \
+    -e '/for try await line in output.fileHandleForReading.bytes.lines {/a\
+                NSLog("Helper output: %@", line)
+' \
     Sources/OpenContexts/SwitchrailUpdater.swift > "$fixture/Coordinator.swift"
 sed -e "s|/Applications|$apps|g" \
     -e "s|\$HOME/Library/Keychains/login.keychain-db|$test_keychain|g" \
+    -e '/if \[\[ "\${1:-}" == --update \]\]; then/a\
+        echo "Running $0 under $PPID, expected $6" >&2\
+        ps -p "$PPID" -o pid,comm >&2\
+        pgrep -x -u "$UID" Switchrail >&2 || true
+' \
     scripts/sign-locally.sh > "$bundle/Contents/Resources/update-locally.sh"
 cp scripts/RestartFixture.swift "$fixture/"
 xcrun swiftc -parse-as-library "$fixture/Coordinator.swift" "$fixture/RestartFixture.swift" \
@@ -40,6 +50,7 @@ cp "$state/identity" "$fixture/before"
 "$target/Contents/MacOS/Switchrail" &
 first_pid=$!
 for ((i=0; i<120; i++)); do
+    if [[ ! -f "$fixture/started" && -e "$fixture/failed" ]]; then fail "Coordinator refused the update."; fi
     [[ ! -f "$state/update-failed" ]] || fail "Relaunch failed."
     if [[ -e "$fixture/started" && -z "$(find "$apps" -name '.Switchrail.*' -print -quit)" ]]; then
         wait "$first_pid"
