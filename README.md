@@ -43,27 +43,19 @@ Snapshot refreshes when the panel appears or you start a new switch. Live keeps 
 - **Keep windows within reach.** Place the app bar on the left, right, or bottom edge of the screen, always visible or revealed when the pointer reaches the edge.
 - **Organize windows by task.** Create groups for coding, research, or chat. Drag windows into groups, pin their order, and retain your groups after restarting the app.
 
-## Upstream screenshots
+## Switchrail in light and dark mode
 
-These images show the original app before the changes above.
+<p>
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="208" alt="Light sidebar with a tinted Safari window and a pinned Terminal">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with Field notes selected and the current Safari window marked">
+</p>
 
-### Left sidebar
+The Mac is showing **Grid flexibility** in Safari. Releasing Command would open **Field notes** in Notes. Press M instead to minimize Notes and leave Safari active.
 
-<img src="docs/screenshots/sidebar-left.png" alt="Open Contexts sidebar listing Mac windows in custom groups" width="188">
+![Bottom bar showing the shared Ungrouped heading and plus button, application names and an active window marker](docs/screenshots/switchrail-bottom-light.png)
 
-Choose top, center or bottom alignment for left and right sidebars.
-
-### Bottom bar
-
-![Open Contexts bottom app bar with window icons and titles](docs/screenshots/sidebar-bottom.png)
-
-The bottom bar lays out windows from left to right and is centered as a whole. This fork keeps clickable icon targets and scrolls when crowded.
-
-### Window switcher
-
-<img src="docs/screenshots/window-switcher.png" alt="Open Contexts keyboard window switcher showing individual Mac windows" width="600">
-
-The window switcher defaults to most recently used order. You can continue selecting and switching with the keyboard.
+These AppKit renders use sample window titles and a solid background. The glass on your Mac reflects the desktop behind it.
 
 ## Mac window switcher features
 

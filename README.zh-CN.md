@@ -25,27 +25,19 @@ Switchrail 是**免费开源的 macOS 窗口切换器**，支持按应用名或�
 - **随时访问窗口。** 将应用栏放在屏幕左侧、右侧或底部，选择始终显示或鼠标到达边缘时显示。
 - **按任务整理窗口。** 为代码、研究或聊天创建分组，拖动窗口归组、固定排列顺序，并在重启应用后保留分组。
 
-## 运行截图
+## 浅色与深色模式
 
-以下为上游版本的运行截图。
+<p>
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="208" alt="浅色应用栏中带标记的 Safari 窗口和已固定的终端窗口">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="深色窗口切换器中选中的备忘录窗口">
+</p>
 
-### 左侧应用栏
+当前窗口是 Safari 的「Grid flexibility」。松开 ⌘ 会打开备忘录的「Field notes」，按 M 则最小化该窗口并继续使用 Safari。
 
-<img src="docs/screenshots/sidebar-left.png" alt="Open Contexts 侧边栏按自定义分组列出 Mac 窗口" width="188">
+![底部应用栏显示分组、新建按钮和当前窗口标记](docs/screenshots/switchrail-bottom-light.png)
 
-左右应用栏可选择顶部、居中或底部对齐。
-
-### 底部应用栏
-
-![Open Contexts 底部应用栏显示窗口图标与标题](docs/screenshots/sidebar-bottom.png)
-
-底部应用栏从左向右排列并整体居中。空间不足时自动切换为紧凑图标，仍放不下时可以水平滚动。
-
-### 窗口切换器
-
-<img src="docs/screenshots/window-switcher.png" alt="Open Contexts 键盘窗口切换器列出单个 Mac 窗口" width="600">
-
-窗口切换器按最近使用顺序展示窗口，可用键盘继续选择并切换。
+以上图片由 AppKit 使用示例窗口标题和纯色背景生成。实际的半透明效果取决于桌面背景。
 
 ## Mac 窗口切换器功能
 
