@@ -8,14 +8,20 @@ public struct BottomBarLayout {
     public let totalWidth: CGFloat
 
     public init(available: CGFloat, preferredWidths: [CGFloat], headerWidths: [CGFloat],
-                showsTitles: Bool) {
+                showsTitles: Bool, inlineCreateHeader: Int? = nil) {
         let capacity = available.rounded(.down)
         let count = CGFloat(preferredWidths.count)
         let minimumTitle: CGFloat = 100
         let icon: CGFloat = 44
         var headers = headerWidths.map { min(104, max(icon, $0.rounded(.up))) }
-        if headers.reduce(0, +) + count * (showsTitles ? minimumTitle : icon) > capacity {
+        let spare = capacity - headers.reduce(0, +) - count * (showsTitles ? minimumTitle : icon)
+        if spare < 0 {
             headers = Array(repeating: icon, count: headers.count)
+        } else if showsTitles, let index = inlineCreateHeader, headers.indices.contains(index) {
+            // The plus shares a heading, but shouldn't consume the label's
+            // allowance when there is room. Never push window titles into icon mode.
+            let wanted = headerWidths[index].rounded(.up) - headers[index]
+            headers[index] += max(0, min(icon, spare, wanted))
         }
         self.headerWidths = headers
 

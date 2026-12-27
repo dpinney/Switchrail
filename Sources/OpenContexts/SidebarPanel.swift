@@ -1318,7 +1318,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                          guard let row = view as? SidebarItemView else { return 44 }
                                          return itemDisplayMode == .icon ? 44 : row.preferredWidth
                                      },
-                                     showsTitles: itemDisplayMode == .iconAndTitle)
+                                     showsTitles: itemDisplayMode == .iconAndTitle,
+                                     inlineCreateHeader: headers.firstIndex { ($0 as? SidebarItemView)?.hasInlineCreate == true })
         bottomItemWidthConstraints = zip(headers, layout.headerWidths).map { view, width in
             (view as? SidebarItemView)?.setCompactHeader(width <= 44)
             return view.widthAnchor.constraint(equalToConstant: width)
@@ -1876,7 +1877,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private var titleLeading: NSLayoutConstraint?
     private var titleTrailing: NSLayoutConstraint?
     private weak var plus: CallbackButton?
-    var showsOnlyCreateButton: Bool { plus != nil && titleLabel.isHidden }
+    var hasInlineCreate: Bool { plus != nil }
+    var showsOnlyCreateButton: Bool { hasInlineCreate && titleLabel.isHidden }
     private var showsTitle: Bool
     private var badgeWidthConstraint: NSLayoutConstraint?
     private var badgeHeightConstraint: NSLayoutConstraint?
@@ -2076,10 +2078,14 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         if !style.isItem {
             let font = titleLabel.font ?? NSFont.systemFont(ofSize: 12)
             let size = (fullTitle as NSString).size(withAttributes: [.font: font]).width
-            return size + (plus == nil ? 18 : 53)
+            return size + (hasInlineCreate ? 57 : 18)
         }
         let imageWidth = preview == nil ? 24 : Self.titledBottomPreviewWidth
-        return 25 + imageWidth + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
+        // A highlighted title uses medium weight. Reserve that width up front
+        // so stepping through the same windows cannot truncate or resize a tile.
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let titleWidth = (fullTitle as NSString).size(withAttributes: [.font: font]).width + 4
+        return 25 + imageWidth + max(titleWidth, appLabel?.intrinsicContentSize.width ?? 0)
     }
 
     func setCompactHeader(_ compact: Bool) {

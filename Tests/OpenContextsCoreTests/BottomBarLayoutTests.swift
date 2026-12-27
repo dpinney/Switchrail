@@ -11,6 +11,25 @@ final class BottomBarLayoutTests: XCTestCase {
         XCTAssertEqual(bar.totalWidth, 653)
     }
 
+    func testSharedCreateButtonExpandsOnlyIntoAvailableSpace() {
+        func layout(_ capacity: CGFloat) -> BottomBarLayout {
+            BottomBarLayout(available: capacity, preferredWidths: [120, 140],
+                            headerWidths: [128, 200], showsTitles: true, inlineCreateHeader: 0)
+        }
+        let wide = layout(1000)
+        XCTAssertEqual(wide.headerWidths, [128, 104])
+        XCTAssertEqual(wide.itemWidths, [120, 140])
+        let snug = layout(415)
+        XCTAssertTrue(snug.showsTitles)
+        XCTAssertEqual(snug.headerWidths, [111, 104])
+        XCTAssertEqual(snug.itemWidths, [100, 100])
+        XCTAssertEqual(snug.totalWidth, 415)
+        let compact = layout(288)
+        XCTAssertEqual(compact.headerWidths, [44, 44])
+        XCTAssertTrue(compact.showsTitles)
+        XCTAssertFalse(layout(287).showsTitles)
+    }
+
     func testShortTitlesReleaseSpaceToLongTitlesInOriginalOrder() {
         let bar = BottomBarLayout(available: 482.5, preferredWidths: [240, 101, 230],
                                   headerWidths: [70], showsTitles: true)
