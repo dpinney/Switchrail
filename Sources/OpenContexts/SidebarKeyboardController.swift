@@ -1,7 +1,7 @@
 import AppKit
 import OpenContextsCore
 
-/// Local commands exist only while a sidebar panel owns keyboard focus.
+/// Shared by held-modifier switching and the focused sidebar.
 enum SidebarKey: Equatable {
     case step(Int, groups: Bool), move(Int, across: Bool), jump(end: Bool)
     case window(WindowCommand), search
@@ -66,6 +66,27 @@ enum SidebarKey: Equatable {
         case 44: return .help
         default: return nil
         }
+    }
+
+    /// Treat the held cycling chord as the mode, leaving Option and Shift
+    /// available for editing. Destructive chords still require a physical ⌘.
+    static func switchingCommand(code: UInt16, flags: CGEventFlags, held: CGEventFlags,
+                                 bottom: Bool, characters: String?) -> Self? {
+        if code == 48 || code == 50 { return nil } // Cycle keys have priority.
+        let extra = flags.subtracting(held)
+        let local = NSEvent.ModifierFlags(rawValue: UInt(extra.rawValue))
+        if (123...126).contains(code), !extra.contains(.maskAlternate) { return nil }
+        if extra.intersection([.maskShift, .maskCommand, .maskControl, .maskAlternate]).isEmpty,
+           characters == "/" { return .search }
+        if let key = command(code: code, flags: local, bottom: bottom, characters: characters) {
+            if key == .close, characters?.lowercased() != "w" { return nil }
+            return key
+        }
+        guard held.contains(.maskCommand) else { return nil }
+        // Only window close and group-with-window have no unmodified form.
+        let chord = command(code: code, flags: local.union(.command), bottom: bottom, characters: characters)
+        if chord == .close, characters?.lowercased() != "w" { return nil }
+        return chord == .close || chord == .newGroup(withWindow: true) ? chord : nil
     }
 
     private static func logicalKey(_ code: UInt16, characters: String?) -> UInt16 {
@@ -172,11 +193,16 @@ final class SidebarKeyboardController {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard let target = cursor.selected, let panel, !presentingDialog,
-              let key = SidebarKey.command(code: event.keyCode, flags: event.modifierFlags,
+        guard let key = SidebarKey.command(code: event.keyCode, flags: event.modifierFlags,
                                            bottom: settings.sidebarPosition == .bottom,
                                            characters: event.charactersIgnoringModifiers) else { return false }
         guard !event.isARepeat || key.repeats else { return true }
+        return perform(key)
+    }
+
+    @discardableResult
+    func perform(_ key: SidebarKey) -> Bool {
+        guard let target = cursor.selected, let panel, !presentingDialog else { return false }
         switch key {
         case let .step(delta, groups):
             cursor.step(delta, groupsOnly: groups)
@@ -199,9 +225,7 @@ final class SidebarKeyboardController {
             if startSearch?() != true { NSSound.beep() }
         case .window(let action):
             guard case let .window(id) = target else { NSSound.beep(); break }
-            service.perform(action, id: id) { ok in
-                if !ok { NSSound.beep() }
-            }
+            performWindowAction(action, id: id)
         case .pin:
             guard case let .window(id) = target else { NSSound.beep(); break }
             guard allowEdit() else { end(); break }
@@ -210,12 +234,9 @@ final class SidebarKeyboardController {
             render()
         case .newWindow:
             if case .app = target { open(target); break }
-            guard case let .window(id) = target, let window = service.windows.first(where: { $0.id == id })
-            else { NSSound.beep(); break }
+            guard case let .window(id) = target else { NSSound.beep(); break }
             end()
-            NewWindowCommand.perform(for: window) { success in
-                if !success { NSSound.beep() }
-            }
+            newWindow(for: id)
         case .close:
             switch target {
             case .window(let id):
@@ -247,6 +268,19 @@ final class SidebarKeyboardController {
         }
         if self.panel === panel, !presentingDialog { panel.setKeyboardSelection(cursor.selected) }
         return true
+    }
+
+    func performWindowAction(_ action: WindowCommand, id: String) {
+        service.perform(action, id: id) { ok in
+            if !ok { NSSound.beep() }
+        }
+    }
+
+    func newWindow(for id: String) {
+        guard let window = service.windows.first(where: { $0.id == id }) else { NSSound.beep(); return }
+        NewWindowCommand.perform(for: window) { success in
+            if !success { NSSound.beep() }
+        }
     }
 
     private func open(_ target: SidebarTarget) {

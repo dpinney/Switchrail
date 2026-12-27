@@ -15,6 +15,7 @@
 "Sidebar" = "Sidebar";
 "Display" = "Display";
 "Sidebar position" = "Sidebar position";
+"Sidebar layout" = "Sidebar layout";
 "Language" = "Language";
 "System" = "System";
 "All windows" = "All windows";
@@ -124,6 +125,7 @@
 "Window previews require macOS 14 or later." = "Window previews require macOS 14 or later.";
 "Screen Recording" = "Screen Recording";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "Allow Screen Recording for previews. Until then, you’ll see app icons.";
+"If previews still show app icons after granting access, quit and reopen Switchrail." = "If previews still show app icons after granting access, quit and reopen Switchrail.";
 "Request access" = "Request access";
 "Groups are read-only." = "Groups are read-only.";
 "Group changes are unsaved." = "Group changes are unsaved.";
@@ -132,6 +134,7 @@
 "Save a Copy…" = "Save a Copy…";
 "Quit Without Saving" = "Quit Without Saving";
 "Sidebar shortcuts" = "Sidebar shortcuts";
+"Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help.";
 "Windows stay open and move to Ungrouped." = "Windows stay open and move to Ungrouped.";
 "Show Window Switcher" = "Show Window Switcher";
 "Focus Sidebar" = "Focus Sidebar";
@@ -155,9 +158,11 @@
 "Keyboard mode" = "Keyboard mode";
 "Center the sidebar on screen" = "Center the sidebar on screen";
 "Sidebar zoom" = "Sidebar zoom";
-"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Press Return before releasing the modifier to keep the sidebar open.";
 "At the edge" = "At the edge";
 "Quick switch" = "Quick switch";
+"S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S Search · ? Help · ↩ Keep open";
+"S  Search   ·   ?  Commands" = "S Search · ? Help";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.";
 "Next / previous row" = "Next / previous row";
 "Left / right half" = "Left / right half";

@@ -15,6 +15,7 @@
 "Sidebar" = "Barra lateral";
 "Display" = "Contenido";
 "Sidebar position" = "Posición de la barra lateral";
+"Sidebar layout" = "Diseño de la barra lateral";
 "Language" = "Idioma";
 "System" = "Sistema";
 "All windows" = "Todas las ventanas";
@@ -124,6 +125,7 @@
 "Window previews require macOS 14 or later." = "Las vistas previas requieren macOS 14 o posterior.";
 "Screen Recording" = "Grabación de pantalla";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "Permite la grabación de pantalla para ver las vistas previas. Hasta entonces verás los iconos de las apps.";
+"If previews still show app icons after granting access, quit and reopen Switchrail." = "Si solo ves iconos tras conceder acceso, cierra Switchrail y vuelve a abrirlo.";
 "Request access" = "Solicitar acceso";
 "Groups are read-only." = "Los grupos son de solo lectura.";
 "Group changes are unsaved." = "Los cambios en los grupos no se han guardado.";
@@ -132,6 +134,7 @@
 "Save a Copy…" = "Guardar una copia…";
 "Quit Without Saving" = "Salir sin guardar";
 "Sidebar shortcuts" = "Atajos de la barra lateral";
+"Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "Pulsa %@ y, sin soltar la tecla modificadora, pulsa P para fijar, M para minimizar o ? para ver la ayuda.";
 "Windows stay open and move to Ungrouped." = "Las ventanas seguirán abiertas y pasarán a «Sin grupo».";
 "Show Window Switcher" = "Mostrar el selector de ventanas";
 "Focus Sidebar" = "Activar la barra lateral";
@@ -155,9 +158,11 @@
 "Keyboard mode" = "Modo de teclado";
 "Center the sidebar on screen" = "Centrar la barra lateral en la pantalla";
 "Sidebar zoom" = "Zoom de la barra";
-"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Al cambiar de ventana, pulsa Retorno antes de soltar el modificador para mantener abierta la barra. Pulsa ? para ver los comandos.";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Pulsa Retorno antes de soltar la tecla modificadora para dejar la barra abierta.";
 "At the edge" = "En el borde";
 "Quick switch" = "Cambio rápido";
+"S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S Buscar · ? Ayuda · ↩ No cerrar";
+"S  Search   ·   ?  Commands" = "S Buscar · ? Ayuda";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "Se conservan los grupos y las fijaciones. Al cambiar, puedes usar otro orden y otras vistas previas.";
 "Next / previous row" = "Fila siguiente / anterior";
 "Left / right half" = "Mitad izquierda / derecha";

@@ -19,7 +19,7 @@ MainActor.assumeIsolated {
     }
 
     if CommandLine.arguments.contains("--self-check") {
-        exit(ShortcutController.selfCheck() && AppSettings.selfCheck() && LaunchAtLoginController.selfCheck()
+        exit(ShortcutController.selfCheck() && AppSettings.selfCheck() && WindowPreviewView.selfCheck() && LaunchAtLoginController.selfCheck()
              && L10n.selfCheck() ? 0 : 1)
     }
 

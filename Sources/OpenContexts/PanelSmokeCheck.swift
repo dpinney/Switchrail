@@ -698,10 +698,18 @@ enum PanelSmokeCheck {
         print("Sidebar: 200 windows, 20 selection steps, all row identities preserved")
         sidebar.setSwitching(false)
         for mode in [WindowPreviewMode.snapshot, .live] {
-            sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
-                           alwaysVisible: true, fullscreen: false, position: .right, previewMode: mode)
-            guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeNaturalContentHeight == 82 else {
-                return fail("preview hit regions or no-permission fallback failed")
+            for position in SidebarPosition.allCases {
+                for display in SidebarItemDisplayMode.allCases {
+                    let width = position == .left ? AppSettings.sidebarWidthRange.lowerBound : AppSettings.defaultSidebarWidth
+                    sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
+                                   alwaysVisible: true, fullscreen: false, sidebarWidth: CGFloat(width),
+                                   position: position, itemDisplayMode: display, previewMode: mode)
+                    let height: CGFloat = position == .bottom ? 44 : (display == .icon ? 68 : 82)
+                    guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeNaturalContentHeight == height,
+                          sidebar.smokePreviewLayoutIsValid() else {
+                        return fail("preview hit regions or no-permission fallback failed: \(mode) \(position) \(display)")
+                    }
+                }
             }
         }
         sidebar.close()

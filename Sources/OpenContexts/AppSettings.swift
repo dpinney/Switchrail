@@ -112,7 +112,6 @@ final class AppSettings: ObservableObject {
     @Published private(set) var language: AppLanguage
     @Published private(set) var allWindowsShortcut: KeyboardShortcut
     @Published private(set) var currentAppShortcut: KeyboardShortcut
-    @Published private(set) var sidebarShortcut: KeyboardShortcut?
     @Published private(set) var searchShortcut: KeyboardShortcut
     @Published private(set) var searchShortcutEnabled: Bool
     @Published private(set) var groupModeShortcut: KeyboardShortcut?
@@ -139,7 +138,7 @@ final class AppSettings: ObservableObject {
             "sidebarMode", "sidebarPosition", "sidebarItemDisplayMode", "sidebarVerticalAlignment",
             "sidebarWidth", "sidebarPreviewMode", "switcherPreviewMode", "sidebarUsesSavedOrder",
             "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins", "showWindowlessApps",
-            "showUngrouped", "showCreateGroup", "language", "sidebarShortcutEnabled", "searchShortcutEnabled",
+            "showUngrouped", "showCreateGroup", "language", "searchShortcutEnabled",
             "sidebarGroupsEnabled", "switcherGroupsEnabled", "startsInGroupMode", "hideMenuBarIcon",
             "showWindowsFromAllDesktops", "switcherDisplayMode"
         ] + ShortcutTarget.allCases.map { $0.rawValue + "Shortcut" }
@@ -153,7 +152,7 @@ final class AppSettings: ObservableObject {
     }
 
     var searchShortcutHasConflict: Bool {
-        [allWindowsShortcut, currentAppShortcut, sidebarShortcut].compactMap { $0 }
+        [allWindowsShortcut, currentAppShortcut]
             .contains { searchShortcut.conflicts(with: $0) }
             || groupModeShortcut?.keyCode == searchShortcut.keyCode
     }
@@ -202,11 +201,6 @@ final class AppSettings: ObservableObject {
         let conflict = allWindows.conflicts(with: currentApp)
         allWindowsShortcut = conflict ? .allWindows : allWindows
         currentAppShortcut = conflict ? .currentApp : currentApp
-        let sidebar = loadShortcut("sidebarShortcut", fallback: .sidebar)
-        sidebarShortcut = defaults.object(forKey: "sidebarShortcutEnabled") as? Bool == false
-            || sidebar.conflicts(with: conflict ? .allWindows : allWindows)
-            || sidebar.conflicts(with: conflict ? .currentApp : currentApp)
-            ? nil : sidebar
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         sidebarMode = SidebarVisibilityMode(rawValue: defaults.string(forKey: "sidebarMode") ?? "") ?? .always
         sidebarVerticalAlignment = SidebarVerticalAlignment(
@@ -232,7 +226,7 @@ final class AppSettings: ObservableObject {
         if let data = defaults.data(forKey: "groupModeShortcut"),
            let shortcut = try? JSONDecoder().decode(KeyboardShortcut.self, from: data),
            shortcut.isValidGroupMode,
-           ![allWindowsShortcut, currentAppShortcut, sidebarShortcut].compactMap({ $0 }).contains(where: {
+           ![allWindowsShortcut, currentAppShortcut].contains(where: {
                $0.keyCode == shortcut.keyCode
            }) {
             groupModeShortcut = shortcut
@@ -365,9 +359,6 @@ final class AppSettings: ObservableObject {
         switch target {
         case .allWindows: allWindowsShortcut = shortcut
         case .currentApp: currentAppShortcut = shortcut
-        case .sidebar:
-            sidebarShortcut = shortcut
-            defaults.set(true, forKey: "sidebarShortcutEnabled")
         case .search: searchShortcut = shortcut
         case .groupMode: groupModeShortcut = shortcut
         }
@@ -379,15 +370,9 @@ final class AppSettings: ObservableObject {
         switch target {
         case .allWindows: allWindowsShortcut
         case .currentApp: currentAppShortcut
-        case .sidebar: sidebarShortcut
         case .search: searchShortcut
         case .groupMode: groupModeShortcut
         }
-    }
-
-    func disableSidebarShortcut() {
-        sidebarShortcut = nil
-        defaults.set(false, forKey: "sidebarShortcutEnabled")
     }
 
     func resetGroupModeShortcut() {
@@ -399,7 +384,6 @@ final class AppSettings: ObservableObject {
         resetGroupModeShortcut()
         allWindowsShortcut = .allWindows
         currentAppShortcut = .currentApp
-        sidebarShortcut = .sidebar
         searchShortcut = .search
         defaults.removeObject(forKey: "allWindowsShortcut")
         defaults.removeObject(forKey: "currentAppShortcut")
@@ -543,24 +527,12 @@ final class AppSettings: ObservableObject {
         defaults.set("unsupported", forKey: "language")
         guard AppSettings(defaults: defaults).language == .system else { return false }
         let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
-        guard settings.sidebarShortcut == .sidebar,
-              !settings.setShortcut(.sidebar, target: .allWindows),
-              !settings.setShortcut(.allWindows, target: .sidebar),
-              settings.setShortcut(custom, target: .sidebar),
-              AppSettings(defaults: defaults).sidebarShortcut == custom,
-              !settings.setShortcut(custom, target: .currentApp) else { return false }
-        settings.disableSidebarShortcut()
-        guard settings.sidebarShortcut == nil,
-              AppSettings(defaults: defaults).sidebarShortcut == nil else { return false }
-        guard settings.setShortcut(.sidebar, target: .sidebar),
-              AppSettings(defaults: defaults).sidebarShortcut == .sidebar else { return false }
-        defaults.set(Data("invalid".utf8), forKey: "sidebarShortcut")
-        guard AppSettings(defaults: defaults).sidebarShortcut == .sidebar else { return false }
-        // Preserve an existing window shortcut that already uses the new sidebar default.
-        defaults.set(try? JSONEncoder().encode(KeyboardShortcut.sidebar), forKey: "allWindowsShortcut")
-        guard AppSettings(defaults: defaults).allWindowsShortcut == .sidebar,
-              AppSettings(defaults: defaults).sidebarShortcut == nil else { return false }
-        defaults.removeObject(forKey: "allWindowsShortcut")
+        // Ignore pre-0.12 focus bindings, including a customized chord. It is
+        // available for reassignment, while other preferences keep their values.
+        defaults.set(true, forKey: "sidebarShortcutEnabled")
+        defaults.set(try? JSONEncoder().encode(custom), forKey: "sidebarShortcut")
+        guard AppSettings(defaults: defaults).setShortcut(custom, target: .search) else { return false }
+        defaults.removeObject(forKey: "searchShortcut")
         guard settings.allWindowsShortcut == .allWindows, settings.currentAppShortcut == .currentApp,
               !settings.setShortcut(.currentApp, target: .allWindows),
               settings.setShortcut(custom, target: .allWindows),
@@ -578,7 +550,8 @@ final class AppSettings: ObservableObject {
         settings.resetShortcuts()
         return AppSettings(defaults: defaults).allWindowsShortcut == .allWindows
             && AppSettings(defaults: defaults).currentAppShortcut == .currentApp
-            && AppSettings(defaults: defaults).sidebarShortcut == .sidebar
+            && defaults.object(forKey: "sidebarShortcut") == nil
+            && defaults.object(forKey: "sidebarShortcutEnabled") == nil
             && settings.sidebarPosition == .left
             && settings.sidebarItemDisplayMode == .icon
             && defaults.string(forKey: "sidebarPosition") == SidebarPosition.left.rawValue
@@ -605,7 +578,7 @@ final class AppSettings: ObservableObject {
         defaults.set("keep", forKey: "existing")
         migrate()
         let settings = AppSettings(defaults: defaults)
-        guard settings.sidebarWidth == 220, settings.sidebarShortcut == nil,
+        guard settings.sidebarWidth == 220,
               settings.allWindowsShortcut == shortcut, !settings.showUngrouped,
               defaults.persistentDomain(forName: destination)?["unrelated"] == nil,
               defaults.string(forKey: "existing") == "keep",
@@ -613,7 +586,7 @@ final class AppSettings: ObservableObject {
         settings.resetShortcuts()
         migrate()
         let reset = AppSettings(defaults: defaults)
-        guard reset.allWindowsShortcut == .allWindows, reset.sidebarShortcut == .sidebar else { return false }
+        guard reset.allWindowsShortcut == .allWindows else { return false }
 
         // A fresh install must not import preferences created later by a separate OpenContexts install.
         defaults.removePersistentDomain(forName: destination)
@@ -665,8 +638,7 @@ final class AppSettings: ObservableObject {
               check(settings.setShortcut(.allWindows, target: .allWindows)
                   && !settings.searchShortcutHasConflict && settings.activeSearchShortcut == .search,
                     "resolving conflict must activate search"),
-              check(!settings.setShortcut(.search, target: .currentApp)
-                  && !settings.setShortcut(.search, target: .sidebar), "enabled search must reserve its shortcut"),
+              check(!settings.setShortcut(.search, target: .currentApp), "enabled search must reserve its shortcut"),
               check(!settings.setShortcut(.currentApp, target: .search),
                     "search must reject other active shortcuts"),
               check(!settings.setShortcut(KeyboardShortcut(keyCode: 49, modifiers: [], keyLabel: "Space"),

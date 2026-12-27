@@ -19,6 +19,7 @@ private struct PreviewKey: Hashable {
 @MainActor
 final class WindowPreviewView: NSView {
     fileprivate let source: PreviewSource?
+    private(set) var isPrioritized = false
     private let live: Bool
     private var fallback: NSImage
     private let imageView = NSImageView()
@@ -39,11 +40,18 @@ final class WindowPreviewView: NSView {
         layer?.masksToBounds = true
         setAccessibilityElement(false)
         imageView.setAccessibilityElement(false)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        imageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         imageView.imageScaling = .scaleProportionallyDown
         imageView.image = fallback
-        imageView.frame = bounds
-        imageView.autoresizingMask = [.width, .height]
+        imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
     }
 
     required init?(coder: NSCoder) { nil }
@@ -55,8 +63,26 @@ final class WindowPreviewView: NSView {
         PreviewCoordinator.shared.updateRegistration(self)
     }
 
+    static func beginReveal(in panel: NSWindow) {
+        // Reopening an existing panel does not reattach its rows.
+        if #available(macOS 14, *), panel.isVisible { PreviewCoordinator.shared.reveal(panel) }
+    }
+
     static func endReveal(in panel: NSWindow) {
         if #available(macOS 14, *) { PreviewCoordinator.shared.forget(panel) }
+    }
+
+    func setPriority(_ prioritized: Bool) {
+        guard isPrioritized != prioritized else { return }
+        isPrioritized = prioritized
+        if #available(macOS 14, *), prioritized, source != nil, window?.isVisible == true {
+            PreviewCoordinator.shared.start()
+        }
+    }
+
+    static func selfCheck() -> Bool {
+        if #available(macOS 14, *) { return PreviewCoordinator.selfCheck() }
+        return true
     }
 
     func setFallback(_ icon: NSImage) {
@@ -75,7 +101,7 @@ final class WindowPreviewView: NSView {
         return key
     }
 
-    fileprivate func displayPreview(_ image: NSImage?) {
+    func displayPreview(_ image: NSImage?) {
         let next = image ?? fallback
         guard imageView.image !== next else { return }
         imageView.imageScaling = image == nil ? .scaleProportionallyDown : .scaleProportionallyUpOrDown
@@ -97,15 +123,19 @@ private final class PreviewCoordinator: NSObject {
         var nextAttempt: TimeInterval = 0
         private var failureDelay: TimeInterval = 1
 
-        func complete(_ result: NSImage?, started: TimeInterval) {
-            image = result
+        func needsCapture(live: Bool) -> Bool { live || image == nil }
+
+        func complete(_ result: NSImage?, started: TimeInterval, finished: TimeInterval) {
             lastAttempt = started
-            if result != nil {
+            if let result {
+                image = result
                 nextAttempt = started + 0.24
                 failureDelay = 1
             } else {
                 // Minimized windows and unavailable sources must not monopolize either slot.
-                nextAttempt = ProcessInfo.processInfo.systemUptime + failureDelay
+                // Keep the last good live frame through one transient capture error.
+                if failureDelay > 1 { image = nil }
+                nextAttempt = finished + failureDelay
                 failureDelay = min(16, failureDelay * 2)
             }
         }
@@ -113,11 +143,14 @@ private final class PreviewCoordinator: NSObject {
 
     private let clients = NSHashTable<WindowPreviewView>.weakObjects()
     private var frames: [PreviewKey: Frame] = [:]
-    private var windows: [CGWindowID: SCWindow] = [:]
+    private var windows: [CGWindowID: (pid: Int32, window: SCWindow)] = [:]
     private var catalogExpiry: TimeInterval = 0
     private var enumerating = false
     private var capturing: Set<PreviewSource> = []
     private var timer: Timer?
+    private var checkingAccess: Task<Void, Never>?
+    private var accessGranted = false
+    private var nextAccessCheck: TimeInterval = 0
     private var sleeping = false
     private var inactiveSession = false
     private var suspended: Bool { sleeping || inactiveSession }
@@ -142,12 +175,7 @@ private final class PreviewCoordinator: NSObject {
         default: return
         }
         if suspended {
-            timer?.invalidate()
-            timer = nil
-            frames.removeAll()
-            windows.removeAll()
-            catalogExpiry = 0
-            for view in clients.allObjects { view.displayPreview(nil) }
+            stop()
         } else {
             start()
         }
@@ -164,9 +192,30 @@ private final class PreviewCoordinator: NSObject {
         }
     }
 
+    func reveal(_ panel: NSWindow) {
+        // A persistent sidebar can enter the switcher without ever ordering out.
+        discard(in: panel, snapshotsOnly: true)
+        start()
+    }
+
     func forget(_ panel: NSWindow) {
-        frames = frames.filter { $0.key.panel != ObjectIdentifier(panel) }
-        for view in clients.allObjects where view.window === panel { view.displayPreview(nil) }
+        if clients.allObjects.contains(where: { $0.window !== panel && $0.window?.isVisible == true }) {
+            discard(in: panel, snapshotsOnly: false)
+        } else {
+            stop()
+        }
+    }
+
+    private func discard(in panel: NSWindow, snapshotsOnly: Bool) {
+        let id = ObjectIdentifier(panel)
+        frames = frames.filter { key, frame in
+            guard key.panel == id, !snapshotsOnly || !key.live else { return true }
+            frame.image = nil // In-flight requests may still reference this frame.
+            return false
+        }
+        for view in clients.allObjects where view.window === panel && (!snapshotsOnly || view.key?.live == false) {
+            view.displayPreview(nil)
+        }
     }
 
     @objc private func visibilityChanged(_ notification: Notification) {
@@ -176,10 +225,28 @@ private final class PreviewCoordinator: NSObject {
         else { forget(panel) }
     }
 
-    private func start() {
+    private func clearImages() {
+        for frame in frames.values { frame.image = nil }
+        frames.removeAll()
+        windows.removeAll()
+        catalogExpiry = 0
+        for view in clients.allObjects { view.displayPreview(nil) }
+    }
+
+    private func stop() {
+        timer?.invalidate()
+        timer = nil
+        checkingAccess?.cancel()
+        checkingAccess = nil
+        accessGranted = false
+        nextAccessCheck = 0
+        clearImages()
+    }
+
+    func start() {
         guard !suspended else { return }
         if let timer {
-            if timer.fireDate.timeIntervalSinceNow > 0.08 { timer.fireDate = Date() }
+            if timer.fireDate.timeIntervalSinceNow > 0 { timer.fireDate = Date() }
             return
         }
         let timer = Timer(timeInterval: 0.08, target: self, selector: #selector(tick(_:)),
@@ -191,12 +258,43 @@ private final class PreviewCoordinator: NSObject {
     }
 
     @objc private func tick(_ timer: Timer) {
+        guard timer === self.timer else { return }
         let views = clients.allObjects
+        guard views.contains(where: { $0.window?.isVisible == true }) else {
+            stop()
+            return
+        }
+        // A just-ordered panel can still be awaiting layout or an occlusion update.
+        guard views.contains(where: { $0.visibleKey != nil }) else {
+            clearImages()
+            timer.fireDate = Date(timeIntervalSinceNow: 0.2)
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
-        let allowed = !views.isEmpty && CGPreflightScreenCaptureAccess()
+        if now >= nextAccessCheck {
+            // Share one non-prompting TCC query across every row and capture slot.
+            guard checkingAccess == nil else { return }
+            checkingAccess = Task {
+                let granted = await Task.detached(priority: .userInitiated) {
+                    CGPreflightScreenCaptureAccess()
+                }.value
+                guard !Task.isCancelled else { return }
+                checkingAccess = nil
+                accessGranted = granted
+                nextAccessCheck = ProcessInfo.processInfo.systemUptime + 1
+                if !granted { clearImages() }
+                timer.fireDate = Date()
+            }
+            return
+        }
+        guard accessGranted else {
+            timer.fireDate = Date(timeIntervalSinceNow: nextAccessCheck - now)
+            return
+        }
         var visible = Set<PreviewKey>()
+        var preferred = Set<PreviewSource>()
         for view in views {
-            guard allowed, let key = view.visibleKey else {
+            guard let key = view.visibleKey else {
                 view.displayPreview(nil)
                 continue
             }
@@ -204,25 +302,13 @@ private final class PreviewCoordinator: NSObject {
             if frames[key] == nil {
                 frames[key] = Frame()
                 // Refresh a stale catalog before treating a newly opened window as unavailable.
-                if windows[key.source.number]?.owningApplication?.processID != key.source.pid {
+                if windows[key.source.number]?.pid != key.source.pid {
                     catalogExpiry = 0
                 }
             }
             frames[key]?.lastVisible = now
             view.displayPreview(frames[key]?.image)
-        }
-        guard !visible.isEmpty else {
-            frames.removeAll()
-            windows.removeAll()
-            catalogExpiry = 0
-            for view in views { view.displayPreview(nil) }
-            if !views.contains(where: { $0.window?.occlusionState.contains(.visible) == true && $0.window?.isVisible == true }) {
-                timer.invalidate()
-                self.timer = nil
-            } else {
-                timer.fireDate = Date(timeIntervalSinceNow: 1)
-            }
-            return
+            if view.isPrioritized && frames[key]?.image == nil { preferred.insert(key.source) }
         }
 
         // Bound retained images for long lists without discarding visible snapshots.
@@ -243,7 +329,7 @@ private final class PreviewCoordinator: NSObject {
         var due = [PreviewSource: [PreviewKey: Frame]]()
         for key in visible {
             guard !capturing.contains(key.source), let frame = frames[key],
-                  key.live || frame.image == nil else { continue }
+                  frame.needsCapture(live: key.live) else { continue }
             if frame.nextAttempt > now {
                 nextDelay = min(nextDelay, frame.nextAttempt - now)
             } else {
@@ -256,44 +342,62 @@ private final class PreviewCoordinator: NSObject {
         guard !due.isEmpty, !enumerating, capturing.count < 2 else { return }
         if now >= catalogExpiry {
             enumerating = true
-            Task { await refreshWindows() }
+            Task { await refreshWindows(for: timer) }
             return
         }
 
-        // Oldest first keeps every visible row moving when many windows compete for two slots.
+        // Fill the selected row first. Once it has an image, cycle live rows fairly.
         let ordered = due.map { (source: $0.key, requests: $0.value,
                                  last: $0.value.values.map(\.lastAttempt).min() ?? 0) }
-            .sorted { $0.last < $1.last }
+            .sorted {
+                let lhs = preferred.contains($0.source), rhs = preferred.contains($1.source)
+                return lhs != rhs ? lhs : $0.last < $1.last
+            }
         for (source, requests, _) in ordered {
             if capturing.count >= 2 { break }
-            guard let target = windows[source.number], target.owningApplication?.processID == source.pid,
-                  target.frame.width.isFinite, target.frame.height.isFinite,
-                  target.frame.width >= 1, target.frame.height >= 1 else {
-                for frame in requests.values { frame.complete(nil, started: now) }
+            guard let target = windows[source.number], target.pid == source.pid,
+                  target.window.frame.width.isFinite, target.window.frame.height.isFinite,
+                  target.window.frame.width >= 1, target.window.frame.height >= 1 else {
+                for frame in requests.values {
+                    frame.image = nil
+                    frame.complete(nil, started: now, finished: now)
+                }
                 continue
             }
             capturing.insert(source)
-            Task { await capture(target, source: source, requests: requests) }
+            Task { await capture(target.window, source: source, requests: requests) }
         }
     }
 
-    private func refreshWindows() async {
+    private func refreshWindows(for revealTimer: Timer) async {
         defer { enumerating = false }
-        guard !suspended, clients.allObjects.contains(where: { $0.visibleKey != nil }),
-              CGPreflightScreenCaptureAccess() else { return }
-        let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        windows.removeAll()
-        guard !suspended, clients.allObjects.contains(where: { $0.visibleKey != nil }),
-              CGPreflightScreenCaptureAccess() else { return }
-        for target in content?.windows ?? [] where target.isOnScreen {
-            windows[target.windowID] = target
+        guard timer === revealTimer, accessGranted,
+              clients.allObjects.contains(where: { $0.visibleKey != nil }) else { return }
+        // Include other Spaces. The per-window filter still requires the exact window ID and PID.
+        let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+        guard timer === revealTimer, accessGranted,
+              clients.allObjects.contains(where: { $0.visibleKey != nil }) else { return }
+        guard let content else {
+            // A temporary enumeration error must not poison the entire list's retry schedules.
+            revealTimer.fireDate = Date(timeIntervalSinceNow: 0.5)
+            return
         }
-        catalogExpiry = ProcessInfo.processInfo.systemUptime + (content == nil ? 3 : 1)
-        timer?.fireDate = Date()
+        let requested = Set(clients.allObjects.compactMap { $0.source?.number })
+        windows.removeAll(keepingCapacity: true)
+        for target in content.windows where requested.contains(target.windowID) {
+            guard let owner = target.owningApplication else { continue }
+            windows[target.windowID] = (owner.processID, target)
+        }
+        catalogExpiry = ProcessInfo.processInfo.systemUptime + 1
+        revealTimer.fireDate = Date()
     }
 
     private func capture(_ target: SCWindow, source: PreviewSource, requests: [PreviewKey: Frame]) async {
-        defer { capturing.remove(source) }
+        defer {
+            capturing.remove(source)
+            // Immediately give the slot to the next queued row during a short Cmd-Tab reveal.
+            timer?.fireDate = Date()
+        }
         func currentClients() -> [(WindowPreviewView, Frame)] {
             clients.allObjects.compactMap { view in
                 guard view.source == source, let key = view.visibleKey, let frame = requests[key],
@@ -301,7 +405,20 @@ private final class PreviewCoordinator: NSObject {
                 return (view, frame)
             }
         }
-        guard !suspended, !currentClients().isEmpty, CGPreflightScreenCaptureAccess() else { return }
+        guard accessGranted, !currentClients().isEmpty else { return }
+        let started = ProcessInfo.processInfo.systemUptime
+        let result = await Self.screenshot(target)
+        guard accessGranted else { return }
+        let image = result.map { NSImage(cgImage: $0, size: .zero) }
+        // Never deliver an old frame after hide/reveal, switching modes, or scrolling away.
+        let finished = ProcessInfo.processInfo.systemUptime
+        for (view, frame) in currentClients() {
+            frame.complete(image, started: started, finished: finished)
+            view.displayPreview(frame.image)
+        }
+    }
+
+    nonisolated private static func screenshot(_ target: SCWindow) async -> CGImage? {
         let size = target.frame.size
         let scale = min(260 / size.width, 160 / size.height)
         let config = SCStreamConfiguration()
@@ -312,14 +429,25 @@ private final class PreviewCoordinator: NSObject {
         config.ignoreShadowsSingleWindow = true
         config.showsCursor = false
         let filter = SCContentFilter(desktopIndependentWindow: target)
-        let started = ProcessInfo.processInfo.systemUptime
-        let result = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        guard CGPreflightScreenCaptureAccess() else { return }
-        let image = result.map { NSImage(cgImage: $0, size: .zero) }
-        // Never deliver an old frame after hide/reveal, switching modes, or scrolling away.
-        for (view, frame) in currentClients() {
-            frame.complete(image, started: started)
-            view.displayPreview(image)
-        }
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    /// Exercise the frame policy without a display, recording permission or a running app.
+    static func selfCheck() -> Bool {
+        let first = NSImage(size: NSSize(width: 8, height: 8))
+        let second = NSImage(size: NSSize(width: 8, height: 8))
+        let frame = Frame()
+        guard frame.needsCapture(live: false) else { return false }
+        frame.complete(first, started: 0, finished: 0.1)
+        guard !frame.needsCapture(live: false), frame.needsCapture(live: true),
+              frame.nextAttempt == 0.24 else { return false }
+        frame.complete(nil, started: 1, finished: 2)
+        guard frame.image === first, frame.nextAttempt == 3 else { return false }
+        frame.complete(nil, started: 3, finished: 4)
+        guard frame.image == nil, frame.nextAttempt == 6 else { return false }
+        frame.complete(second, started: 6, finished: 6.1)
+        guard frame.image === second, frame.nextAttempt < 7 else { return false }
+        frame.complete(nil, started: 7, finished: 8)
+        return frame.image === second && frame.nextAttempt == 9
     }
 }

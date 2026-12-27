@@ -19,9 +19,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private let effect = NSView()
     private let scroll = SidebarScrollView()
     private lazy var scrollTop = scroll.topAnchor.constraint(equalTo: effect.topAnchor)
+    private lazy var bottomBarHeight = effect.heightAnchor.constraint(equalToConstant: 44)
     private let searchIcon = NSImageView()
     private let searchQuery = NSTextField(labelWithString: "")
     private let searchCount = NSTextField(labelWithString: "")
+    private let commandsHint = NSTextField(labelWithString: "")
     private let emptyLabel = NSTextField(labelWithString: "")
     private let materialContent = NSView()
     private lazy var material = panelSurface(content: materialContent, fallback: .sidebar, radius: 14)
@@ -95,13 +97,17 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         var scale: CGFloat = 1
         var query = ""
         var matches = 0
+        var searchActive = false
+        var showCommandsHint = false
     }
     private var keyboardPresentation = KeyboardPresentation()
     private var keyboardZoom: CGFloat { presenting ? keyboardPresentation.scale : 1 }
     private var centered: Bool { presenting && keyboardPresentation.centered }
-    private var searching: Bool { presenting && !keyboardPresentation.query.isEmpty }
-    private var searchHeight: CGFloat { searching ? 32 : 0 }
-    private var showingEmptyState: Bool { presenting && !hasVisibleContent }
+    private var searching: Bool { presenting && (keyboardPresentation.searchActive || !keyboardPresentation.query.isEmpty) }
+    private var headerHeight: CGFloat { searching ? 32 : (commandsHint.isHidden ? 0 : 24) }
+    private var showingEmptyState: Bool {
+        presenting && (searching ? keyboardPresentation.matches == 0 : !hasVisibleContent)
+    }
     private var searchWidth: CGFloat { searching || showingEmptyState ? 208 : 0 }
     private var keyboardSelection: SidebarTarget?
     private let keyboardRing = SidebarFocusRing(frame: .zero)
@@ -200,10 +206,13 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         searchCount.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         searchCount.textColor = .secondaryLabelColor
         searchCount.alignment = .right
+        commandsHint.font = .systemFont(ofSize: 11)
+        commandsHint.textColor = .secondaryLabelColor
+        commandsHint.alignment = .center
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.lineBreakMode = .byTruncatingTail
-        for view in [searchIcon, searchQuery, searchCount, emptyLabel] as [NSView] {
+        for view in [searchIcon, searchQuery, searchCount, commandsHint, emptyLabel] as [NSView] {
             view.isHidden = true
             view.translatesAutoresizingMaskIntoConstraints = false
             materialContent.addSubview(view)
@@ -225,6 +234,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             searchCount.leadingAnchor.constraint(equalTo: searchQuery.trailingAnchor, constant: 6),
             countTrailing,
             searchCount.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
+            commandsHint.centerXAnchor.constraint(equalTo: effect.centerXAnchor),
+            commandsHint.centerYAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             emptyLabel.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             emptyLabel.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             emptyLabel.widthAnchor.constraint(equalTo: scroll.widthAnchor, multiplier: 0.92)
@@ -257,15 +268,20 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     /// Values may arrive before the shortcut opens. Never move the ordinary
     /// sidebar until one of the two keyboard sessions is actually on screen.
-    func setKeyboardPresentation(centered: Bool, scale: CGFloat, query: String, matches: Int) {
+    func setKeyboardPresentation(centered: Bool, scale: CGFloat, query: String, matches: Int,
+                                 searchActive: Bool = false, showCommandsHint: Bool = false) {
         let next = KeyboardPresentation(centered: centered, scale: min(1.5, max(1, scale)),
-                                        query: query, matches: matches)
+                                        query: query, matches: matches, searchActive: searchActive,
+                                        showCommandsHint: showCommandsHint)
         guard next != keyboardPresentation else { return }
         let previous = keyboardPresentation
+        let wasSearching = searching
+        let wasEmpty = showingEmptyState
         keyboardPresentation = next
         guard presenting else { return }
         if previous.centered != centered || previous.scale != next.scale
-            || previous.query.isEmpty != query.isEmpty {
+            || wasSearching != searching || wasEmpty != showingEmptyState
+            || previous.showCommandsHint != showCommandsHint {
             configurePresentation()
             layoutPanel()
             layoutDocumentView()
@@ -278,12 +294,35 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         searchIcon.isHidden = !searching
         searchQuery.isHidden = !searching
         searchCount.isHidden = !searching
-        searchQuery.stringValue = searching ? keyboardPresentation.query : ""
+        let prompt = L10n.text("Search windows", language: language)
+        let query = keyboardPresentation.query
+        searchQuery.stringValue = searching ? (query.isEmpty ? prompt : query) : ""
+        searchQuery.textColor = query.isEmpty ? .secondaryLabelColor : .labelColor
         searchCount.stringValue = searching ? String(keyboardPresentation.matches) : ""
-        searchQuery.setAccessibilityLabel(L10n.text("Search windows", language: language))
+        searchQuery.setAccessibilityLabel(prompt)
         emptyLabel.stringValue = L10n.text("No matching windows", language: language)
         emptyLabel.isHidden = !showingEmptyState
         scroll.isHidden = showingEmptyState
+    }
+
+    // Measure after the bottom bar has sized its tiles. Hints never widen the
+    // switcher or take space from the screen edge, even with longer translations.
+    private func updateHeaderLayout() {
+        commandsHint.isHidden = true
+        if isSwitching, keyboardPresentation.showCommandsHint, !searching, !showingEmptyState {
+            let width = position == .bottom ? naturalContentWidth : columnWidth
+            let available = min(width, displayArea.width / keyboardZoom) - 16
+            for hint in [L10n.text("S  Search   ·   ?  Commands   ·   ↩  Keep open", language: language),
+                         L10n.text("S  Search   ·   ?  Commands", language: language)] {
+                commandsHint.stringValue = hint
+                if commandsHint.intrinsicContentSize.width <= available {
+                    commandsHint.isHidden = false
+                    break
+                }
+            }
+        }
+        scrollTop.constant = headerHeight
+        bottomBarHeight.constant = 44 + headerHeight
     }
 
     private func configurePresentation() {
@@ -300,11 +339,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     /// navigation makes this nonactivating panel key.
     func setSwitching(_ active: Bool) {
         guard active != isSwitching else { return }
+        let refreshSnapshots = active && isVisible && previewMode == .snapshot
         isSwitching = active
         lastSwitchingPointer = active ? NSEvent.mouseLocation : nil
         configurePresentation()
         setShortcutExpanded(presenting)
         layoutDocumentView()
+        // An always-visible sidebar can enter a new switch without ordering front.
+        if refreshSnapshots { WindowPreviewView.beginReveal(in: self) }
     }
 
     /// Keep pointer-only use nonactivating. The panel receives keys only during
@@ -385,12 +427,15 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     func setKeyboardSelection(_ target: SidebarTarget?) {
         let changed = target != keyboardSelection
         keyboardSelection = target
+        let previous = (keyboardRing.superview as? SidebarItemView)?.preview
         guard let target, let view = keyboardItems.first(where: { $0.target == target })?.view else {
+            previous?.setPriority(false)
             keyboardRing.removeFromSuperview()
             keyboardRing.menu = nil
             return
         }
         if keyboardRing.superview !== view {
+            previous?.setPriority(false)
             keyboardRing.removeFromSuperview()
             keyboardRing.frame = view.bounds
             keyboardRing.autoresizingMask = [.width, .height]
@@ -399,6 +444,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         view.scrollToVisible(view.bounds)
         scroll.reflectScrolledClipView(scroll.contentView)
+        (view as? SidebarItemView)?.preview?.setPriority(true)
         if changed, keyboardActive, isKeyWindow {
             NSAccessibility.post(element: view, notification: .focusedUIElementChanged)
         }
@@ -743,7 +789,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         for row in sidebarRows {
             if case let .window(rowID, _) = row.style {
                 row.setSelected(rowID == id)
-                if position == .bottom, rowID == id, !dragging, !keyboardActive { row.scrollToVisible(row.bounds) }
+                if position == .bottom, rowID == id, !dragging, !presenting { row.scrollToVisible(row.bounds) }
             }
         }
     }
@@ -785,6 +831,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func layoutPanel() {
+        updateHeaderLayout()
         guard enabled || isShortcutExpanded, hasVisibleContent || presenting else {
             hoverState = SidebarHoverState()
             if !enabled {
@@ -805,6 +852,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             if !isVisible {
                 restartExhaustedIconRetries()
                 orderFrontRegardless()
+                if previewMode != .off { WindowPreviewView.beginReveal(in: self) }
             }
         } else {
             if isVisible {
@@ -854,7 +902,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private func sidebarFrames() -> (edge: NSRect, expanded: NSRect) {
         let area = displayArea
         let contentHeight: CGFloat = showingEmptyState ? 44 : naturalContentHeight
-        let height = min(((contentHeight + searchHeight) * keyboardZoom).rounded(.up), area.height)
+        let height = min(((contentHeight + headerHeight) * keyboardZoom).rounded(.up), area.height)
         let y: CGFloat = switch centered ? .center : verticalAlignment {
         case .top: area.maxY - height
         case .center: area.midY - height / 2
@@ -1185,7 +1233,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         NSLayoutConstraint.deactivate(positionConstraints)
         stackCrossAxisConstraint?.isActive = false
         let bottom = position == .bottom
-        scrollTop.constant = searchHeight
         stack.orientation = bottom ? .horizontal : .vertical
         stack.alignment = bottom ? .centerY : .leading
         stack.spacing = 0
@@ -1226,7 +1273,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 effect.leadingAnchor.constraint(equalTo: layoutHost.leadingAnchor),
                 effect.trailingAnchor.constraint(equalTo: layoutHost.trailingAnchor),
                 // The hidden reveal strip is only 8 pt high. Keep the rows at their expanded height.
-                effect.heightAnchor.constraint(equalToConstant: 44 + searchHeight),
+                bottomBarHeight,
                 effect.bottomAnchor.constraint(equalTo: layoutHost.bottomAnchor)
             ]
         } else {
@@ -1364,8 +1411,18 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             print(smokeLayoutDescription)
             return false
         }
+        setKeyboardPresentation(centered: true, scale: 1.5, query: "", matches: windowRows.count,
+                                searchActive: true, showCommandsHint: true)
+        guard !searchQuery.isHidden, !scroll.isHidden, emptyLabel.isHidden, commandsHint.isHidden,
+              searchQuery.stringValue == L10n.text("Search windows", language: language),
+              searchCount.stringValue == String(windowRows.count) else { return false }
+        setKeyboardPresentation(centered: false, scale: 1.25, query: "", matches: windowRows.count,
+                                showCommandsHint: true)
+        if !commandsHint.isHidden {
+            guard commandsHint.frame.width <= effect.bounds.width - 15, scrollTop.constant == 24 else { return false }
+        } else if scrollTop.constant != 0 { return false }
         setKeyboardPresentation(centered: false, scale: 1.25, query: "", matches: 0)
-        guard keyboardRing.superview === row, searchQuery.isHidden,
+        guard keyboardRing.superview === row, searchQuery.isHidden, commandsHint.isHidden,
               abs(row.convert(row.bounds, to: rootView).height - row.rowHeight * 1.25) <= 1 else {
             print("Edge zoom mismatch target=\(row.rowHeight * 1.25) actual=\(row.convert(row.bounds, to: rootView)) selected=\(keyboardRing.superview === row) hidden=\(searchQuery.isHidden)")
             print(smokeLayoutDescription)
@@ -1390,7 +1447,9 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         setKeyboardPresentation(centered: true, scale: 1.5, query: "absent", matches: 0)
         setSwitching(true)
         guard isVisible, keyboardRows.isEmpty, !emptyLabel.isHidden, !searchQuery.isHidden,
-              searchCount.stringValue == "0", scroll.isHidden, frame.height > searchHeight else { return false }
+              searchCount.stringValue == "0", scroll.isHidden, frame.height > headerHeight else { return false }
+        setKeyboardPresentation(centered: true, scale: 1.5, query: "", matches: 0, searchActive: true)
+        guard !emptyLabel.isHidden, !searchQuery.isHidden, scroll.isHidden else { return false }
         setSwitching(false)
         return !isVisible && !isShortcutExpanded && searchQuery.isHidden && emptyLabel.isHidden
     }
@@ -1555,6 +1614,40 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     var smokeShowsAppNames: Bool {
         !windowRows.isEmpty && windowRows.allSatisfy(\.smokeShowsAppName)
+    }
+
+    // Smoke windows belong to this process, so exercise the real fallback without
+    // requiring Screen Recording or capturing another app during a test.
+    func smokePreviewLayoutIsValid() -> Bool {
+        guard !presenting, isVisible, let row = windowRows.first,
+              case let .window(id, _) = row.style, let preview = row.preview,
+              let image = preview.subviews.compactMap({ $0 as? NSImageView }).first else { return false }
+        let polling = hoverTimer != nil
+        defer {
+            setSwitching(false)
+            if !polling { smokeStopHoverPolling() }
+        }
+        func visible() -> Bool {
+            layoutDocumentView()
+            let rect = preview.convert(preview.bounds, to: rootView)
+            let point = rootView.convert(NSPoint(x: rect.midX, y: rect.midY), to: rootView.superview)
+            return preview.window === self && !image.isHiddenOrHasHiddenAncestor && image.image != nil
+                && image.visibleRect.width >= 29 && image.visibleRect.height >= 25
+                && row.bounds.insetBy(dx: -0.5, dy: -0.5).contains(preview.frame)
+                && rootView.hitTest(point) === row
+        }
+        guard visible(), !preview.isPrioritized, let fallback = image.image else { return false }
+        setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: windowRows.count)
+        setSwitching(true)
+        setKeyboardSelection(.window(id))
+        let sample = NSImage(size: NSSize(width: 260, height: 160))
+        preview.displayPreview(sample)
+        guard visible(), preview.isPrioritized, image.image === sample,
+              image.imageScaling == .scaleProportionallyUpOrDown else { return false }
+        preview.displayPreview(nil)
+        setSwitching(false)
+        return !preview.isPrioritized && visible() && image.image === fallback
+            && image.imageScaling == .scaleProportionallyDown
     }
 
     var smokeEdgeTargetsAreValid: Bool {
@@ -1782,7 +1875,9 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private weak var badgeLabel: NSTextField?
     let rowHeight: CGFloat
     private let bottom: Bool
-    private var preview: WindowPreviewView?
+    private(set) weak var preview: WindowPreviewView?
+    private var bottomPreviewWidth: NSLayoutConstraint?
+    private static let titledBottomPreviewWidth: CGFloat = 48
     private let highlight = NSView()
     private let fullTitle: String
     private var appLabel: NSTextField?
@@ -1874,24 +1969,32 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             constraints.append(titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor))
         }
         if let icon {
-            let imageView = NSImageView(image: icon)
-            iconView = imageView
-            imageView.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(imageView)
+            // Anchor the actual thumbnail, including its fallback, to the row.
+            // Badges and pins use this same frame in either display mode.
+            let imageView: NSView
             if let previewWindow, hasPreview {
                 let thumbnail = WindowPreviewView(window: previewWindow, mode: previewMode, fallback: icon)
-                thumbnail.translatesAutoresizingMaskIntoConstraints = false
-                thumbnail.setAccessibilityElement(false)
-                addSubview(thumbnail)
+                imageView = thumbnail
                 preview = thumbnail
-                imageView.isHidden = true
-                constraints += [
-                    thumbnail.centerXAnchor.constraint(equalTo: imageView.centerXAnchor),
-                    thumbnail.centerYAnchor.constraint(equalTo: imageView.centerYAnchor),
-                    thumbnail.widthAnchor.constraint(equalTo: imageView.widthAnchor),
-                    thumbnail.heightAnchor.constraint(equalTo: imageView.heightAnchor)
-                ]
+                let width = thumbnail.widthAnchor.constraint(equalToConstant: showsTitle ? 64 : 34)
+                if bottom {
+                    bottomPreviewWidth = width
+                } else if showsTitle {
+                    // Leave space for the title even at the narrowest sidebar setting.
+                    width.priority = .defaultHigh
+                    constraints.append(thumbnail.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.4))
+                }
+                constraints += [width, thumbnail.heightAnchor.constraint(equalToConstant: bottom ? 32 : (showsTitle ? 38 : 26))]
+            } else {
+                let appIcon = NSImageView(image: icon)
+                imageView = appIcon
+                iconView = appIcon
+                let iconHeight: CGFloat = bottom ? 24 : 18
+                constraints += [appIcon.widthAnchor.constraint(equalToConstant: iconHeight),
+                                appIcon.heightAnchor.constraint(equalToConstant: iconHeight)]
             }
+            imageView.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(imageView)
             if pinned {
                 let pin = NSImageView()
                 pin.image = NSImage(systemSymbolName: "pin.circle.fill", accessibilityDescription: nil)
@@ -1922,13 +2025,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             badgeHeightConstraint = height
             badgeTrailingConstraint = trailing
             badgeTopConstraint = top
-            let iconHeight: CGFloat = bottom ? 24 : 18
-            let previewWidth: CGFloat = bottom || !showsTitle ? 30 : 52
-            let previewHeight: CGFloat = bottom || !showsTitle ? 24 : 38
             constraints += [
                 imageView.centerYAnchor.constraint(equalTo: centerYAnchor),
-                imageView.widthAnchor.constraint(equalToConstant: hasPreview ? previewWidth : iconHeight),
-                imageView.heightAnchor.constraint(equalToConstant: hasPreview ? previewHeight : iconHeight),
                 trailing,
                 top,
                 width,
@@ -1979,7 +2077,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             let size = (fullTitle as NSString).size(withAttributes: [.font: font]).width
             return size + (plus == nil ? 18 : 53)
         }
-        return (preview == nil ? 49 : 55) + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
+        let imageWidth = preview == nil ? 24 : Self.titledBottomPreviewWidth
+        return 25 + imageWidth + max(titleLabel.intrinsicContentSize.width, appLabel?.intrinsicContentSize.width ?? 0)
     }
 
     func setCompactHeader(_ compact: Bool) {
@@ -1997,6 +2096,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         titleLabel.isHidden = !show
         titleTrailing?.isActive = show
         appLabel?.isHidden = !show
+        // Compact bottom tiles can shrink to 36 pt. Reserve 3 pt for the badge on either side.
+        bottomPreviewWidth?.constant = show ? Self.titledBottomPreviewWidth : 30
         if show {
             iconCenter?.isActive = false
             iconLeading?.isActive = true

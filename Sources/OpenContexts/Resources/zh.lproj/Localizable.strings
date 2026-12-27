@@ -15,6 +15,7 @@
 "Sidebar" = "应用栏";
 "Display" = "显示内容";
 "Sidebar position" = "应用栏位置";
+"Sidebar layout" = "应用栏布局";
 "Language" = "语言";
 "System" = "跟随系统";
 "All windows" = "所有窗口";
@@ -124,6 +125,7 @@
 "Window previews require macOS 14 or later." = "窗口预览需要 macOS 14 或更高版本。";
 "Screen Recording" = "屏幕录制";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "请允许录制屏幕以显示预览。授权前将显示应用图标。";
+"If previews still show app icons after granting access, quit and reopen Switchrail." = "如果授权后仍只看到应用图标，请退出并重新打开 Switchrail。";
 "Request access" = "请求授权";
 "Groups are read-only." = "分组为只读状态。";
 "Group changes are unsaved." = "分组更改尚未保存。";
@@ -132,6 +134,7 @@
 "Save a Copy…" = "保存副本…";
 "Quit Without Saving" = "不保存并退出";
 "Sidebar shortcuts" = "应用栏快捷键";
+"Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "按下 %@ 后继续按住修饰键，按 P 固定窗口、M 最小化窗口或 ? 查看帮助。";
 "Windows stay open and move to Ungrouped." = "窗口将保持打开并移至“未分组”。";
 "Show Window Switcher" = "显示窗口切换器";
 "Focus Sidebar" = "聚焦应用栏";
@@ -155,9 +158,11 @@
 "Keyboard mode" = "键盘模式";
 "Center the sidebar on screen" = "在屏幕中央显示侧边栏";
 "Sidebar zoom" = "侧边栏缩放";
-"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "按住切换快捷键时按回车，可让侧边栏保持打开。按 ? 查看命令。";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "松开修饰键前按回车，可让应用栏保持打开。";
 "At the edge" = "屏幕边缘";
 "Quick switch" = "快速切换";
+"S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S 搜索 · ? 帮助 · ↩ 保持打开";
+"S  Search   ·   ?  Commands" = "S 搜索 · ? 帮助";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "分组和固定位置保持一致。可单独设置快速切换时的顺序和预览。";
 "Next / previous row" = "下一项 / 上一项";
 "Left / right half" = "左半屏 / 右半屏";

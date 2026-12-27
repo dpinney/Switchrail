@@ -6,7 +6,6 @@ struct KeyboardShortcut: Codable, Equatable {
     static let modifierMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate]
     static let allWindows = KeyboardShortcut(keyCode: 48, modifiers: .maskCommand, keyLabel: "Tab")
     static let currentApp = KeyboardShortcut(keyCode: 50, modifiers: .maskCommand, keyLabel: "`")
-    static let sidebar = KeyboardShortcut(keyCode: 11, modifiers: [.maskControl, .maskCommand], keyLabel: "B")
     static let search = KeyboardShortcut(keyCode: 49, modifiers: .maskAlternate, keyLabel: "Space")
 
     let keyCode: UInt16
@@ -67,13 +66,12 @@ struct KeyboardShortcut: Codable, Equatable {
 }
 
 enum ShortcutTarget: String, CaseIterable {
-    case allWindows, currentApp, sidebar, search, groupMode
+    case allWindows, currentApp, search, groupMode
 
     var title: String {
         switch self {
         case .allWindows: "All windows"
         case .currentApp: "Current app windows"
-        case .sidebar: "Show or hide sidebar"
         case .search: "Search windows"
         case .groupMode: "Toggle switcher groups"
         }
@@ -81,7 +79,9 @@ enum ShortcutTarget: String, CaseIterable {
 }
 
 enum SwitcherAction: Equatable {
-    case toggleSidebar
+    case keepOpen
+    case command(SidebarKey)
+    case startFiltering
     case dismissSidebar
     case begin(currentAppOnly: Bool, reverse: Bool)
     case beginSearch
@@ -98,6 +98,23 @@ private struct ShortcutState {
     private(set) var isSearchSession = false
     private(set) var heldModifiers: CGEventFlags = []
     private(set) var searchQuery = ""
+    // Releasing Command after M must not immediately unminimize the same window.
+    // Deliberate navigation after an action restores quick-switch behavior.
+    var activateOnRelease = true
+
+    mutating func startFiltering() -> SwitcherAction {
+        isSearchSession = true
+        return .startFiltering
+    }
+
+    mutating func release(_ flags: CGEventFlags) -> SwitcherAction? {
+        guard isSwitching, !heldModifiers.isEmpty, !flags.contains(heldModifiers) else { return nil }
+        if isSearchSession {
+            heldModifiers = []
+            return nil
+        }
+        return finish(commit: activateOnRelease)
+    }
 
     mutating func keepOpenForEditing() {
         guard isSwitching else { return }
@@ -125,7 +142,9 @@ private struct ShortcutState {
     }
 
     mutating func step(_ amount: Int) -> SwitcherAction? {
-        isSwitching ? .step(amount) : nil
+        guard isSwitching else { return nil }
+        activateOnRelease = true
+        return .step(amount)
     }
 
     // NSEvent also encodes navigation and function keys as private-use scalars.
@@ -153,6 +172,7 @@ private struct ShortcutState {
     mutating func finish(commit: Bool) -> SwitcherAction? {
         guard isSwitching else { return nil }
         isSwitching = false
+        activateOnRelease = true
         isSearchSession = false
         heldModifiers = []
         searchQuery = ""
@@ -192,7 +212,6 @@ final class ShortcutController: ObservableObject {
     var editingState: (() -> EditingState)?
     private(set) var allWindowsShortcut = KeyboardShortcut.allWindows
     private(set) var currentAppShortcut = KeyboardShortcut.currentApp
-    private(set) var sidebarShortcut: KeyboardShortcut? = .sidebar
     private(set) var searchShortcut: KeyboardShortcut?
     private var groupModeShortcut: KeyboardShortcut?
     private var switcherGroupsEnabled = true
@@ -205,25 +224,27 @@ final class ShortcutController: ObservableObject {
     private var maintenanceTask: Task<Void, Never>?
     private var tapGeneration = 0
     private var state = ShortcutState()
+    // A command can dismiss the panel before the physical key is released.
+    // Never let the resulting autorepeat (especially Cmd-W) hit another app.
+    private var consumedKeys: Set<UInt16> = []
+    private var nonRepeatingKeys: Set<UInt16> = []
     var switchingWithControl: Bool { state.heldModifiers.contains(.maskControl) }
     private var recordingMonitor: Any?
     private var saveRecording: ((KeyboardShortcut) -> Bool)?
 
     func configure(allWindows: KeyboardShortcut, currentApp: KeyboardShortcut,
-                   sidebar: KeyboardShortcut? = .sidebar, search: KeyboardShortcut? = nil,
+                   search: KeyboardShortcut? = nil,
                    groupMode: KeyboardShortcut? = nil, switcherGroupsEnabled: Bool = true) {
         guard allWindows.isValid, currentApp.isValid, !allWindows.conflicts(with: currentApp),
               groupMode?.isValidGroupMode != false,
-              sidebar.map({ $0.isValid && !$0.conflicts(with: allWindows) && !$0.conflicts(with: currentApp) }) ?? true,
               search.map({ $0.isValid && !$0.conflicts(with: allWindows) && !$0.conflicts(with: currentApp)
-                  && !(sidebar?.conflicts(with: $0) ?? false) && groupMode?.keyCode != $0.keyCode }) ?? true,
+                  && groupMode?.keyCode != $0.keyCode }) ?? true,
               allWindows != allWindowsShortcut || currentApp != currentAppShortcut
-                || sidebar != sidebarShortcut || search != searchShortcut || groupMode != groupModeShortcut
+                || search != searchShortcut || groupMode != groupModeShortcut
                 || switcherGroupsEnabled != self.switcherGroupsEnabled else { return }
         if let action = state.finish(commit: false) { onAction?(action) }
         allWindowsShortcut = allWindows
         currentAppShortcut = currentApp
-        sidebarShortcut = sidebar
         searchShortcut = search
         groupModeShortcut = groupMode
         self.switcherGroupsEnabled = switcherGroupsEnabled
@@ -331,6 +352,7 @@ final class ShortcutController: ObservableObject {
 
     private func installTap() {
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+            | CGEventMask(1 << CGEventType.keyUp.rawValue)
             | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -369,6 +391,8 @@ final class ShortcutController: ObservableObject {
         }
         runLoopSource = nil
         eventTap = nil
+        consumedKeys.removeAll()
+        nonRepeatingKeys.removeAll()
         if isRunning { isRunning = false }
         cancelRecording()
         _ = state.finish(commit: false)
@@ -404,7 +428,19 @@ final class ShortcutController: ObservableObject {
             if let action = modifierAction(flags: flags) { emit(action, deferred: true) }
             return Unmanaged.passUnretained(event)
         }
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        if type == .keyUp {
+            nonRepeatingKeys.remove(keyCode)
+            return consumedKeys.remove(keyCode) != nil ? nil : Unmanaged.passUnretained(event)
+        }
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }
+        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        if !isRepeat {
+            consumedKeys.remove(keyCode)
+            nonRepeatingKeys.remove(keyCode)
+        }
+        if isRepeat, nonRepeatingKeys.contains(keyCode) { return nil }
+        if isRepeat, consumedKeys.contains(keyCode), !state.isSwitching { return nil }
 
         if recordingTarget != nil {
             // Defer AppKit/UI work until after the event tap returns, and swallow even ⌘Tab.
@@ -418,7 +454,6 @@ final class ShortcutController: ObservableObject {
             return nil
         }
 
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         if state.isSwitching {
             switch editingState?() ?? .idle {
             case .menu: return Unmanaged.passUnretained(event)
@@ -428,22 +463,20 @@ final class ShortcutController: ObservableObject {
         }
         guard onAction != nil else { return Unmanaged.passUnretained(event) }
         let characters = state.isSwitching ? NSEvent(cgEvent: event).flatMap(Self.searchCharacters) : nil
-        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         guard let action = keyAction(keyCode: keyCode, flags: flags, characters: characters, isRepeat: isRepeat) else {
             // No key commands may reach the frontmost app while the switcher owns input.
             let repeatingSearchShortcut = isRepeat && !flags.contains(.maskShift)
                 && searchShortcut?.matches(keyCode: keyCode, flags: flags) == true
             return state.isSwitching || repeatingSearchShortcut ? nil : Unmanaged.passUnretained(event)
         }
-        if action != .toggleSidebar || !isRepeat {
-            emit(action, deferred: true)
-        }
+        consumedKeys.insert(keyCode)
+        if action == .startFiltering { nonRepeatingKeys.insert(keyCode) }
+        emit(action, deferred: true)
         return nil
     }
 
     private func modifierAction(flags: CGEventFlags) -> SwitcherAction? {
-        guard state.isSwitching, !state.isSearchSession, !flags.contains(state.heldModifiers) else { return nil }
-        return state.finish(commit: true)
+        state.release(flags)
     }
 
     private static func searchCharacters(_ event: NSEvent) -> String? {
@@ -461,7 +494,7 @@ final class ShortcutController: ObservableObject {
            !currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
             guard !isRepeat else { return nil }
             _ = state.finish(commit: false)
-            return .toggleSidebar
+            return .keepOpen
         }
         let previousGroup: UInt16 = bottomBar ? 126 : 123
         let nextGroup: UInt16 = bottomBar ? 125 : 124
@@ -471,11 +504,8 @@ final class ShortcutController: ObservableObject {
                 || currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
                 return state.step(shifted ? -1 : 1)
             }
+            if !isRepeat { state.activateOnRelease = true }
             return isRepeat ? nil : .groupArrow(keyCode == previousGroup ? -1 : 1, shifted: shifted)
-        }
-        if !shifted, sidebarShortcut?.matches(keyCode: keyCode, flags: flags) == true {
-            _ = state.finish(commit: false)
-            return .toggleSidebar
         }
         if !state.isSwitching, keyCode == 53, canDismissSidebar?() == true {
             return .dismissSidebar
@@ -494,12 +524,32 @@ final class ShortcutController: ObservableObject {
                 if state.isSearchSession, groupModeShortcut.typesInSearch {
                     return characters.flatMap { state.appendToSearch($0) }
                 }
+                if !isRepeat { state.activateOnRelease = true }
                 return isRepeat ? nil : .toggleGroups
             }
-            if state.searchQuery.isEmpty,
+            if !state.isSearchSession,
                allWindowsShortcut.matches(keyCode: keyCode, flags: flags)
                 || currentAppShortcut.matches(keyCode: keyCode, flags: flags) {
                 return state.step(flags.contains(.maskShift) ? -1 : 1)
+            }
+            if !state.isSearchSession, modifiers.contains(state.heldModifiers),
+               let key = SidebarKey.switchingCommand(code: keyCode, flags: flags, held: state.heldModifiers,
+                                                     bottom: bottomBar, characters: characters) {
+                guard !isRepeat || key.repeats else { return nil }
+                switch key {
+                case .step(let amount, _): return state.step(amount)
+                case .search: return state.startFiltering()
+                case .jump: state.activateOnRelease = true
+                case .cancel: return state.finish(commit: false)
+                case .open: return state.finish(commit: true)
+                case .window, .pin, .move:
+                    state.activateOnRelease = false
+                default:
+                    // Dialogs and commands that transfer ownership to AppKit must
+                    // take effect before a queued flagsChanged can commit the window.
+                    _ = state.finish(commit: false)
+                }
+                return .command(key)
             }
             switch keyCode {
             case 48, 50:
@@ -509,11 +559,12 @@ final class ShortcutController: ObservableObject {
             case 123, 124:
                 return bottomBar ? state.step(keyCode == 123 ? -1 : 1) : nil
             case 51:
-                return state.deleteFromSearch()
+                return state.isSearchSession ? state.deleteFromSearch() : nil
             case 53:
                 return state.finish(commit: false)
             default:
-                if state.isSearchSession, !flags.intersection([.maskCommand, .maskControl]).isEmpty { return nil }
+                guard state.isSearchSession,
+                      modifiers.subtracting(state.heldModifiers).intersection([.maskCommand, .maskControl]).isEmpty else { return nil }
                 return characters.flatMap { state.appendToSearch($0) }
             }
         }
@@ -584,10 +635,15 @@ final class ShortcutController: ObservableObject {
     }
 
     /// Use the actual shortcut bindings and action handler without posting global keystrokes.
-    func smokePress(_ keyCode: UInt16, flags: CGEventFlags = []) -> Bool {
-        guard eventTap == nil, let action = keyAction(keyCode: keyCode, flags: flags) else { return false }
+    func smokePress(_ keyCode: UInt16, flags: CGEventFlags = [], characters: String? = nil) -> Bool {
+        guard eventTap == nil, let action = keyAction(keyCode: keyCode, flags: flags, characters: characters) else { return false }
         emit(action, deferred: false)
         return true
+    }
+
+    func smokeRelease() {
+        guard eventTap == nil, let action = modifierAction(flags: []) else { return }
+        emit(action, deferred: false)
     }
 
     private static func recoverySelfCheck() -> Bool {
@@ -687,28 +743,13 @@ final class ShortcutController: ObservableObject {
         controller.configure(allWindows: .allWindows, currentApp: .allWindows)
         guard controller.currentAppShortcut == .currentApp else { return false }
 
-        guard KeyboardShortcut.sidebar.display == "⌃⌘B",
-              controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == .toggleSidebar,
-              controller.modifierAction(flags: []) == nil,
-              controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand, .maskShift]) == nil,
-              controller.keyAction(keyCode: 11, flags: .maskCommand) == nil,
+        guard controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == nil,
+              controller.keyAction(keyCode: 11, flags: [.maskControl, .maskAlternate, .maskCommand]) == nil,
               controller.keyAction(keyCode: 53, flags: []) == nil else { return false }
         controller.canDismissSidebar = { true }
         guard controller.keyAction(keyCode: 53, flags: []) == .dismissSidebar,
               controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
-              controller.keyAction(keyCode: 53, flags: .maskCommand) == .cancel,
-              controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
-              controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == .toggleSidebar,
-              controller.modifierAction(flags: []) == nil else { return false }
-        controller.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: custom)
-        guard controller.sidebarShortcut == custom,
-              controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == nil,
-              controller.keyAction(keyCode: 16, flags: custom.modifiers) == .toggleSidebar else { return false }
-        controller.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: .allWindows)
-        guard controller.sidebarShortcut == custom else { return false }
-        controller.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: nil)
-        guard controller.sidebarShortcut == nil,
-              controller.keyAction(keyCode: 16, flags: custom.modifiers) == nil else { return false }
+              controller.keyAction(keyCode: 53, flags: .maskCommand) == .cancel else { return false }
 
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
                                           modifierFlags: [.control, .option], timestamp: 0,
@@ -720,14 +761,14 @@ final class ShortcutController: ObservableObject {
 
         var acceptRecording = false
         var saved: KeyboardShortcut?
-        controller.beginRecording(target: .sidebar) { shortcut in
+        controller.beginRecording(target: .allWindows) { shortcut in
             guard acceptRecording else { return false }
             saved = shortcut
             return true
         }
         defer { controller.cancelRecording() }
         controller.record(event)
-        guard controller.recordingTarget == .sidebar,
+        guard controller.recordingTarget == .allWindows,
               controller.recordingErrorKey == "Shortcuts must be different.", saved == nil else { return false }
         acceptRecording = true
         controller.record(event)
@@ -746,36 +787,7 @@ final class ShortcutController: ObservableObject {
         guard controller.recordingTarget == nil, controller.recordingMonitor == nil,
               controller.recordingErrorKey == nil else { return false }
 
-        let searchController = ShortcutController()
-        guard searchController.keyAction(keyCode: 13, flags: .maskCommand, characters: "w") == nil,
-              searchController.keyAction(keyCode: 48, flags: .maskCommand)
-                == .begin(currentAppOnly: false, reverse: false),
-              searchController.keyAction(keyCode: 13, flags: .maskCommand, characters: "w") == .search("w"),
-              searchController.keyAction(keyCode: 12, flags: .maskCommand, characters: "q") == .search("wq"),
-              searchController.keyAction(keyCode: 8, flags: .maskCommand, characters: "C") == .search("wqC"),
-              searchController.keyAction(keyCode: 49, flags: .maskCommand, characters: " ") == .search("wqC "),
-              searchController.keyAction(keyCode: 51, flags: .maskCommand) == .search("wqC"),
-              searchController.keyAction(keyCode: 48, flags: [.maskCommand, .maskShift]) == .step(-1),
-              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "中") == .search("wqC中"),
-              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "é") == .search("wqC中é"),
-              searchController.keyAction(keyCode: 51, flags: .maskCommand) == .search("wqC中"),
-              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "\n") == nil,
-              searchController.keyAction(keyCode: 122, flags: .maskCommand, characters: "\u{f704}") == nil,
-              searchController.modifierAction(flags: []) == .commit,
-              searchController.state.searchQuery.isEmpty,
-              searchController.keyAction(keyCode: 48, flags: .maskCommand)
-                == .begin(currentAppOnly: false, reverse: false),
-              searchController.keyAction(keyCode: 51, flags: .maskCommand) == .search(""),
-              searchController.keyAction(keyCode: 0, flags: .maskCommand, characters: "a") == .search("a"),
-              searchController.keyAction(keyCode: 53, flags: .maskCommand) == .cancel,
-              searchController.state.searchQuery.isEmpty else { return false }
-        searchController.configure(allWindows: custom, currentApp: sameKey)
-        guard searchController.keyAction(keyCode: 16, flags: custom.modifiers)
-                == .begin(currentAppOnly: false, reverse: false),
-              searchController.keyAction(keyCode: 0, flags: custom.modifiers, characters: "a") == .search("a"),
-              searchController.keyAction(keyCode: 16, flags: custom.modifiers, characters: "y") == .search("ay"),
-              searchController.modifierAction(flags: .maskControl) == .commit,
-              searchController.state.searchQuery.isEmpty else { return false }
+        guard switchingCommandSelfCheck() else { return false }
         let groupKey = KeyboardShortcut(keyCode: 118, modifiers: .maskAlternate, keyLabel: "F4")
         let arrow = KeyboardShortcut(keyCode: 124, modifiers: .maskCommand, keyLabel: "→")
         let arrows = ShortcutController()
@@ -785,9 +797,9 @@ final class ShortcutController: ObservableObject {
               arrows.keyAction(keyCode: 124, flags: [.maskCommand, .maskShift]) == .step(-1),
               arrows.modifierAction(flags: []) == .commit else { return false }
         let grouped = ShortcutController()
-        grouped.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: arrow, groupMode: groupKey)
+        grouped.configure(allWindows: .allWindows, currentApp: .currentApp, groupMode: groupKey)
         guard grouped.keyAction(keyCode: 123, flags: .maskCommand) == nil,
-              grouped.keyAction(keyCode: 124, flags: .maskCommand) == .toggleSidebar,
+              grouped.keyAction(keyCode: 124, flags: .maskCommand) == nil,
               grouped.keyAction(keyCode: 118, flags: [.maskCommand, .maskAlternate]) == nil,
               grouped.keyAction(keyCode: 48, flags: .maskCommand) == .begin(currentAppOnly: false, reverse: false),
               grouped.keyAction(keyCode: 123, flags: .maskCommand) == .groupArrow(-1, shifted: false),
@@ -799,14 +811,69 @@ final class ShortcutController: ObservableObject {
               grouped.keyAction(keyCode: 118, flags: [.maskCommand, .maskAlternate], isRepeat: true) == nil,
               grouped.modifierAction(flags: .maskCommand) == nil,
               grouped.modifierAction(flags: []) == .commit else { return false }
-        grouped.configure(allWindows: .allWindows, currentApp: .currentApp, sidebar: arrow,
+        grouped.configure(allWindows: .allWindows, currentApp: .currentApp,
                           groupMode: groupKey, switcherGroupsEnabled: false)
         guard grouped.keyAction(keyCode: 48, flags: .maskCommand) == .begin(currentAppOnly: false, reverse: false),
               grouped.keyAction(keyCode: 123, flags: .maskCommand) == nil,
               grouped.keyAction(keyCode: 118, flags: [.maskCommand, .maskAlternate]) == nil,
               grouped.keyAction(keyCode: 48, flags: .maskCommand) == .step(1),
-              grouped.keyAction(keyCode: 124, flags: .maskCommand) == .toggleSidebar else { return false }
+              grouped.keyAction(keyCode: 124, flags: .maskCommand) == nil,
+              grouped.modifierAction(flags: []) == .commit else { return false }
         return recoverySelfCheck() && searchShortcutSelfCheck()
+    }
+
+    private static func switchingCommandSelfCheck() -> Bool {
+        let controller = ShortcutController()
+        let letters: [(String, SidebarKey)] = [
+            ("m", .window(.minimize)), ("u", .window(.restore)), ("z", .window(.zoom)),
+            ("f", .window(.fullscreen)), ("h", .window(.leftHalf)), ("l", .window(.rightHalf)),
+            ("c", .window(.center)), ("p", .pin), ("n", .newWindow), ("g", .newGroup(withWindow: false)),
+            ("r", .rename), ("w", .close), ("?", .help)
+        ]
+        for (letter, command) in letters {
+            let flags: CGEventFlags = letter == "?" ? [.maskCommand, .maskShift] : .maskCommand
+            guard controller.keyAction(keyCode: 0, flags: flags, characters: letter) == nil,
+                  controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
+                  controller.keyAction(keyCode: 0, flags: flags, characters: letter, isRepeat: true) == nil,
+                  controller.keyAction(keyCode: 0, flags: flags, characters: letter) == .command(command),
+                  controller.modifierAction(flags: []) != .commit,
+                  !controller.state.isSwitching else { return false }
+        }
+        for bottom in [false, true] {
+            controller.bottomBar = bottom
+            let next: UInt16 = bottom ? 124 : 125
+            guard controller.keyAction(keyCode: 50, flags: .maskCommand) != nil,
+                  controller.keyAction(keyCode: next, flags: [.maskCommand, .maskAlternate])
+                    == .command(.move(1, across: false)),
+                  controller.keyAction(keyCode: 46, flags: .maskCommand, characters: "m") == .command(.window(.minimize)),
+                  controller.modifierAction(flags: []) == .cancel,
+                  controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
+                  controller.keyAction(keyCode: 35, flags: .maskCommand, characters: "p") == .command(.pin),
+                  controller.keyAction(keyCode: 38, flags: .maskCommand, characters: "j") == .step(1),
+                  controller.keyAction(keyCode: 40, flags: .maskCommand, characters: "k") == .step(-1),
+                  controller.modifierAction(flags: []) == .commit else { return false }
+        }
+        guard controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
+              controller.keyAction(keyCode: 5, flags: [.maskCommand, .maskShift], characters: "G")
+                == .command(.newGroup(withWindow: true)),
+              controller.modifierAction(flags: []) == nil else { return false }
+        let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        controller.configure(allWindows: custom, currentApp: .currentApp)
+        guard controller.keyAction(keyCode: 16, flags: custom.modifiers) != nil,
+              controller.keyAction(keyCode: 13, flags: custom.modifiers, characters: "w") == nil,
+              controller.keyAction(keyCode: 13, flags: custom.modifiers, characters: "z") == .command(.window(.zoom)),
+              controller.keyAction(keyCode: 1, flags: custom.modifiers, characters: "s") == .startFiltering,
+              controller.keyAction(keyCode: 13, flags: custom.modifiers, characters: "w") == .search("w"),
+              controller.modifierAction(flags: []) == nil,
+              controller.keyAction(keyCode: 35, flags: [], characters: "p") == .search("wp"),
+              controller.keyAction(keyCode: 0, flags: [], characters: "中") == .search("wp中"),
+              controller.keyAction(keyCode: 0, flags: [], characters: "é") == .search("wp中é"),
+              controller.keyAction(keyCode: 51, flags: []) == .search("wp中"),
+              controller.keyAction(keyCode: 0, flags: [], characters: "\n") == nil,
+              controller.keyAction(keyCode: 122, flags: [], characters: "\u{f704}") == nil,
+              controller.keyAction(keyCode: 36, flags: []) == .commit,
+              controller.state.searchQuery.isEmpty else { return false }
+        return true
     }
 
     private static func searchShortcutSelfCheck() -> Bool {
@@ -881,21 +948,21 @@ final class ShortcutController: ObservableObject {
                   && !controller.state.isSwitching, "autorepeat must not reopen a cancelled search"),
               check(controller.keyAction(keyCode: 48, flags: .maskCommand)
                   == .begin(currentAppOnly: false, reverse: false), "ordinary switching must still begin"),
-              check(controller.keyAction(keyCode: 36, flags: .maskCommand) == .toggleSidebar
+              check(controller.keyAction(keyCode: 36, flags: .maskCommand) == .keepOpen
                     && !controller.state.isSwitching && controller.modifierAction(flags: []) == nil,
                     "Return must transfer selection without a release commit"),
               check(controller.keyAction(keyCode: 48, flags: .maskCommand) != nil
                     && controller.modifierAction(flags: []) == .commit,
                     "modifier release must still commit ordinary switching") else { return false }
-        for conflicting in [KeyboardShortcut.allWindows, .currentApp, .sidebar,
+        for conflicting in [KeyboardShortcut.allWindows, .currentApp,
                             KeyboardShortcut(keyCode: 53, modifiers: .maskAlternate, keyLabel: "Esc")] {
             controller.configure(allWindows: .allWindows, currentApp: .currentApp, search: conflicting)
             guard check(controller.searchShortcut == .search, "configure must reject conflicting or invalid search") else { return false }
         }
         guard check(controller.keyAction(keyCode: 49, flags: .maskAlternate) == .beginSearch,
                     "search must still begin after rejected configuration"),
-              check(controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == .toggleSidebar
-                  && !controller.state.isSwitching, "sidebar shortcut must retain priority") else { return false }
+              check(controller.keyAction(keyCode: 11, flags: [.maskControl, .maskCommand]) == nil
+                  && controller.keyAction(keyCode: 53, flags: []) == .cancel, "old binding interrupted search") else { return false }
         let letter = KeyboardShortcut(keyCode: 5, modifiers: [], keyLabel: "G")
         controller.configure(allWindows: .allWindows, currentApp: .currentApp, search: .search, groupMode: letter)
         guard check(letter.typesInSearch

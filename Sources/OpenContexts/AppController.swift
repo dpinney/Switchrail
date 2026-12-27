@@ -175,7 +175,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // objectWillChange fires before the new value is stored, so read settings on the next turn.
         settings.objectWillChange.sink { [weak self] _ in
             let previousSwitcherDisplayMode = self?.settings.switcherDisplayMode
-            let previousSidebarShortcut = self?.settings.sidebarShortcut
             DispatchQueue.main.async {
                 self?.updateSidebars()
                 self?.configureMenuBar()
@@ -185,7 +184,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                     self.applyShortcutSettings()
                     self.windowService.setIncludeAllSpaces(self.settings.showWindowsFromAllDesktops)
-                    if previousSidebarShortcut != nil && self.settings.sidebarShortcut == nil { self.dismissSidebar() }
                     self.settingsWindow?.title = L10n.text("OpenContexts Settings", language: self.settings.language)
                     self.refreshVisibleSwitcher()
                 }
@@ -246,11 +244,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 onCloseWindow: { [weak self] in self?.windowService.close($0) },
                 windowPinPosition: { [weak self] in self?.groupStore.pinPosition(id: $0) },
                 onTogglePin: { [weak self] id in
-                    guard let self, self.allowGroupEdit() else { return }
-                    if !self.groupStore.isPinned(id: id) {
-                        self.useSavedOrder(switching: self.sidebars[idForScreen]?.isSwitching == true)
-                    }
-                    self.groupStore.togglePin(id: id)
+                    guard let self else { return }
+                    self.togglePin(id, switching: self.sidebars[idForScreen]?.isSwitching == true)
                 },
                 onMoveWindow: { [weak self] id, groupID, beforeID, order in
                     guard let self, self.allowGroupEdit() else { return }
@@ -289,6 +284,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             sidebars[id]?.windowGroupMenu = { [weak self] in self?.groupMenu(for: $0) }
         }
         updateSidebars()
+    }
+
+    private func togglePin(_ id: String, switching: Bool) {
+        guard allowGroupEdit() else { return }
+        if !groupStore.isPinned(id: id) { useSavedOrder(switching: switching) }
+        groupStore.togglePin(id: id)
     }
 
     private func useSavedOrder(switching: Bool) {
@@ -348,7 +349,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if panel.isSwitching && !switching { panel.setSwitching(false) }
             if editing || switching {
                 panel.setKeyboardPresentation(centered: settings.centerKeyboardSidebar,
-                    scale: CGFloat(settings.keyboardScale), query: rows?.query ?? "", matches: rows?.count ?? 0)
+                    scale: CGFloat(settings.keyboardScale), query: rows?.query ?? "", matches: rows?.count ?? 0,
+                    searchActive: switching && searchDismissObserver != nil,
+                    showCommandsHint: switching && searchDismissObserver == nil)
             }
             panel.allowsSwitchingDrag = rows?.mayReorder ?? true
             panel.update(
@@ -364,7 +367,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 sidebarWidth: CGFloat(settings.sidebarWidth),
                 position: settings.sidebarPosition,
                 itemDisplayMode: switching || editing ? .iconAndTitle : settings.sidebarItemDisplayMode,
-                language: settings.language, previewMode: switching ? settings.switcherPreviewMode : settings.sidebarPreviewMode,
+                language: settings.language, previewMode: (switching || editing) ? settings.switcherPreviewMode : settings.sidebarPreviewMode,
                 showsHeaders: headers,
                 pins: (switching ? settings.switcherShowsPins : (editing || settings.sidebarShowsPins)) ? pins : []
             )
@@ -381,7 +384,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func applyShortcutSettings() {
         shortcuts.bottomBar = settings.sidebarPosition == .bottom
         shortcuts.configure(allWindows: settings.allWindowsShortcut, currentApp: settings.currentAppShortcut,
-                            sidebar: settings.sidebarShortcut, search: settings.activeSearchShortcut,
+                            search: settings.activeSearchShortcut,
                             groupMode: settings.groupModeShortcut, switcherGroupsEnabled: settings.switcherGroupsEnabled)
     }
 
@@ -422,28 +425,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A deferred key event can arrive after a mouse click finished switching.
         // In that case the click's in-flight activation must be left alone.
         switch action {
-        case .begin, .beginSearch, .toggleSidebar, .dismissSidebar: break
+        case .begin, .beginSearch, .dismissSidebar: break
         default: guard session != nil else { return }
         }
         windowService.cancelActivation()
         switch action {
-        case .toggleSidebar:
-            guard NSApp.modalWindow == nil else { return }
-            if sidebarKeyboard.panel != nil { dismissSidebar(); return }
-            let selected = session?.selectedWindowID
-            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-            let underPointer = screen.flatMap { sidebars[Self.displayID(for: $0)] }
-            let panel = (underPointer?.isSwitching == true ? underPointer : nil)
-                ?? sidebars.values.first(where: { $0.isSwitching }) ?? underPointer
-            if session != nil {
-                // A window on a different desktop cannot be edited in this desktop's layout.
-                if let selected, !windowService.windows.contains(where: { $0.id == selected && $0.isOnCurrentSpace }) {
-                    finishSwitcher(activating: selected)
-                    return
-                }
-                finishSwitcher(activating: nil, restoring: false)
-            }
-            if let panel { sidebarKeyboard.begin(in: panel, selection: selected) }
+        case .keepOpen:
+            focusCommands()
+        case .startFiltering:
+            trackSearchFocus()
+            updateSidebars()
+        case .command(let key):
+            performSwitchCommand(key)
         case .dismissSidebar:
             dismissSidebar()
         case .beginSearch:
@@ -479,6 +472,87 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .cancel:
             finishSwitcher(activating: nil)
         }
+    }
+
+    private func performSwitchCommand(_ key: SidebarKey) {
+        // Resolve the ID here on the main queue, after any pending Tab steps.
+        // Never fall back to the frontmost window or to the first sidebar row.
+        guard let current = session, let id = current.selectedWindowID,
+              windowService.windows.contains(where: { $0.id == id }) else {
+            finishSwitcher(activating: nil)
+            return
+        }
+        switch key {
+        case let .window(action):
+            sidebarKeyboard.performWindowAction(action, id: id)
+        case .pin:
+            togglePin(id, switching: true)
+            refreshVisibleSwitcher()
+        case let .jump(end):
+            if let row = end ? current.results.last : current.results.first {
+                selectSwitcherWindow(id: row.window.id)
+            }
+        case let .move(delta, across):
+            guard current.query.isEmpty, current.processID == nil,
+                  current.results.allSatisfy({ $0.window.isOnCurrentSpace }), allowGroupEdit() else {
+                NSSound.beep()
+                return
+            }
+            let rows = groupStore.sidebarWindows(recent: windowService.windows, grouped: true,
+                                                 savedOrder: settings.switcherUsesSidebarOrder)
+                .mapValues { $0.map(\.id) }
+            guard groupStore.moveSidebarTarget(.window(id), direction: delta, acrossGroups: across, visible: rows)
+                else { NSSound.beep(); return }
+            if !settings.switcherUsesSidebarOrder { useSavedOrder(switching: true) }
+            refreshVisibleSwitcher()
+        case .close:
+            finishSwitcher(activating: nil)
+            windowService.close(id)
+        case .newWindow:
+            finishSwitcher(activating: nil)
+            sidebarKeyboard.newWindow(for: id)
+        case .newGroup, .rename, .help:
+            focusCommands(performing: key)
+        default:
+            // Selection, search and dismissal are handled by ShortcutController.
+            assertionFailure("Unexpected switch command")
+            finishSwitcher(activating: nil)
+        }
+    }
+
+    private func focusCommands(performing key: SidebarKey? = nil) {
+        guard NSApp.modalWindow == nil else { finishSwitcher(activating: nil); return }
+        if sidebarKeyboard.panel != nil { dismissSidebar(); return }
+        let selected = session?.selectedWindowID
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let underPointer = screen.flatMap { sidebars[Self.displayID(for: $0)] }
+        guard let panel = (underPointer?.isSwitching == true ? underPointer : nil)
+                ?? sidebars.values.first(where: { $0.isSwitching }) ?? underPointer else {
+            finishSwitcher(activating: nil)
+            return
+        }
+        if session != nil {
+            guard let selected, let window = windowService.windows.first(where: { $0.id == selected }) else {
+                finishSwitcher(activating: nil)
+                return
+            }
+            guard window.isOnCurrentSpace else {
+                finishSwitcher(activating: key == nil ? selected : nil)
+                if key != nil { NSSound.beep() }
+                return
+            }
+            finishSwitcher(activating: nil, restoring: false)
+        }
+        sidebarKeyboard.begin(in: panel, selection: selected)
+        guard let key, let selected, sidebarKeyboard.selected == .window(selected) else { return }
+        if key == .rename {
+            guard let group = groupStore.groupIDsByWindowID[selected], group != GroupStore.ungroupedID else {
+                NSSound.beep()
+                return
+            }
+            sidebarKeyboard.refresh(preferred: .group(group))
+        }
+        sidebarKeyboard.perform(key)
     }
 
     private func beginSwitcher(currentAppOnly: Bool, reverse: Bool, searchSession: Bool) {
@@ -650,7 +724,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func focusSidebar() {
-        DispatchQueue.main.async { [weak self] in self?.handle(.toggleSidebar) }
+        DispatchQueue.main.async { [weak self] in self?.focusCommands() }
     }
 
     @objc private func restartShortcuts() {
@@ -740,7 +814,8 @@ extension AppController {
         let app = AppController(settings: AppSettings(defaults: defaults), groupStore: GroupStore(fileURL: file))
         app.settings.setSidebarMode(.hidden)
         let fixtures = (1...2).map { index in
-            let w = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 180, height: 120),
+                             styleMask: .titled, backing: .buffered, defer: false)
             w.title = "Test window " + String(index)
             app.windowService.registerLocalWindow(w, id: "local:test-" + String(index))
             return w
@@ -751,6 +826,7 @@ extension AppController {
             app.sidebars.values.forEach { $0.close() }
             withExtendedLifetime(fixtures) {}
         }
+        defer { try? FileManager.default.removeItem(at: file) }
         app.groupStore.updateLiveWindows(app.windowService.windows)
         app.configureShortcuts()
         app.rebuildPanels()
@@ -762,11 +838,33 @@ extension AppController {
               app.session == nil, app.sidebars.values.allSatisfy({ !$0.isVisible }) else {
             return "Command-Tab did not cycle and dismiss"
         }
-        guard app.sidebars.values.allSatisfy({ !$0.isVisible }),
-              app.shortcuts.smokePress(11, flags: [.maskCommand, .maskControl]),
+        guard !app.shortcuts.smokePress(11, flags: [.maskCommand, .maskControl]),
+              !app.shortcuts.smokePress(11, flags: [.maskCommand, .maskControl, .maskAlternate]),
+              app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.shortcuts.smokePress(48, flags: .maskCommand),
+              let selected = app.session?.selectedWindowID, let position = fixtures.indices.first(where: {
+                  selected == "local:test-" + String($0 + 1)
+              }) else { return "retired focus binding or Command-Tab setup failed" }
+        let original = fixtures.map(\.frame)
+        guard app.shortcuts.smokePress(8, flags: .maskCommand, characters: "c"),
+              fixtures[position].frame != original[position], fixtures[1 - position].frame == original[1 - position],
+              app.shortcuts.smokePress(35, flags: .maskCommand, characters: "p"),
+              app.groupStore.pinnedWindowIDs == [selected], app.settings.switcherUsesSidebarOrder,
+              app.session?.selectedWindowID == selected else { return "held commands missed selected window" }
+        app.shortcuts.smokeRelease()
+        guard app.session == nil, app.sidebars.values.allSatisfy({ !$0.isVisible }),
+              app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.shortcuts.smokePress(1, flags: .maskCommand, characters: "s") else {
+            return "command release or search transition failed"
+        }
+        app.shortcuts.smokeRelease()
+        guard app.shortcuts.smokePress(35, characters: "p"), app.session?.query == "p",
+              app.groupStore.pinnedWindowIDs == [selected], app.shortcuts.smokePress(53),
+              app.shortcuts.smokePress(48, flags: .maskCommand),
+              app.shortcuts.smokePress(36, flags: .maskCommand),
               let sidebar = app.sidebarKeyboard.panel, sidebar.isVisible, sidebar.isKeyWindow,
               sidebar.keyboardRows.contains(.window("local:test-1")) else {
-            return "Control-Command-B did not focus the hidden sidebar"
+            return "search intercepted a command or Return failed to keep the sidebar open"
         }
         guard app.shortcuts.smokePress(48, flags: .maskCommand),
               app.sidebarKeyboard.panel == nil, sidebar.isVisible, sidebar.isSwitching,
@@ -778,6 +876,7 @@ extension AppController {
               app.sidebarKeyboard.panel === sidebar, !sidebar.isSwitching, sidebar.isKeyWindow,
               app.sidebarKeyboard.selected == .window(id) else { return "selection lost entering command mode" }
         app.dismissSidebar()
+        app.settings.setSwitcherUsesSidebarOrder(false)
         guard !sidebar.isVisible, app.shortcuts.smokePress(48, flags: .maskCommand) else {
             return "could not restore and reveal the same sidebar"
         }

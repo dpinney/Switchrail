@@ -15,6 +15,7 @@
 "Sidebar" = "Barre latérale";
 "Display" = "Affichage";
 "Sidebar position" = "Position de la barre latérale";
+"Sidebar layout" = "Disposition de la barre latérale";
 "Language" = "Langue";
 "System" = "Système";
 "All windows" = "Toutes les fenêtres";
@@ -124,6 +125,7 @@
 "Window previews require macOS 14 or later." = "Les aperçus des fenêtres nécessitent macOS 14 ou une version ultérieure.";
 "Screen Recording" = "Enregistrement de l’écran";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "Autorisez l’enregistrement de l’écran pour afficher les aperçus. D’ici là, les icônes des apps restent visibles.";
+"If previews still show app icons after granting access, quit and reopen Switchrail." = "Si les icônes remplacent toujours les aperçus après autorisation, quittez puis rouvrez Switchrail.";
 "Request access" = "Demander l’accès";
 "Groups are read-only." = "Les groupes sont en lecture seule.";
 "Group changes are unsaved." = "Les modifications des groupes ne sont pas enregistrées.";
@@ -132,6 +134,7 @@
 "Save a Copy…" = "Enregistrer une copie…";
 "Quit Without Saving" = "Quitter sans enregistrer";
 "Sidebar shortcuts" = "Raccourcis de la barre latérale";
+"Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "Après %@, gardez la touche de modification enfoncée. Appuyez sur P pour épingler, M pour réduire ou ? pour l’aide.";
 "Windows stay open and move to Ungrouped." = "Les fenêtres restent ouvertes et passent dans « Sans groupe ».";
 "Show Window Switcher" = "Afficher le sélecteur de fenêtres";
 "Focus Sidebar" = "Activer la barre latérale";
@@ -155,9 +158,11 @@
 "Keyboard mode" = "Mode clavier";
 "Center the sidebar on screen" = "Centrer la barre latérale à l’écran";
 "Sidebar zoom" = "Zoom de la barre";
-"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Pendant le changement de fenêtre, appuyez sur Retour avant de relâcher la touche pour garder la barre ouverte. Appuyez sur ? pour les commandes.";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Appuyez sur Retour avant de relâcher la touche de modification pour garder la barre ouverte.";
 "At the edge" = "Au bord";
 "Quick switch" = "Bascule rapide";
+"S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S Chercher · ? Aide · ↩ Garder ouvert";
+"S  Search   ·   ?  Commands" = "S Chercher · ? Aide";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "La barre conserve les groupes et épingles. Vous pouvez changer l’ordre et les aperçus lors de la bascule.";
 "Next / previous row" = "Ligne suivante / précédente";
 "Left / right half" = "Moitié gauche / droite";

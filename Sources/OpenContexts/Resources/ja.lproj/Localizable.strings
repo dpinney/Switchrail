@@ -15,6 +15,7 @@
 "Sidebar" = "サイドバー";
 "Display" = "表示内容";
 "Sidebar position" = "サイドバーの位置";
+"Sidebar layout" = "サイドバーのレイアウト";
 "Language" = "言語";
 "System" = "システムに合わせる";
 "All windows" = "すべてのウインドウ";
@@ -124,6 +125,7 @@
 "Window previews require macOS 14 or later." = "ウインドウのプレビューにはmacOS 14以降が必要です。";
 "Screen Recording" = "画面収録";
 "Allow Screen Recording for previews. Until then, you’ll see app icons." = "プレビューを表示するには画面収録を許可してください。許可するまではアプリのアイコンが表示されます。";
+"If previews still show app icons after granting access, quit and reopen Switchrail." = "許可してもアプリのアイコンしか表示されない場合は、Switchrail を終了して開き直してください。";
 "Request access" = "アクセスをリクエスト";
 "Groups are read-only." = "グループは読み取り専用です。";
 "Group changes are unsaved." = "グループの変更が保存されていません。";
@@ -132,6 +134,7 @@
 "Save a Copy…" = "コピーを保存…";
 "Quit Without Saving" = "保存せずに終了";
 "Sidebar shortcuts" = "サイドバーのショートカット";
+"Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "%@ を押し、修飾キーを押したまま P で固定、M で最小化、? でヘルプを表示できます。";
 "Windows stay open and move to Ungrouped." = "ウインドウは開いたまま「未分類」に移動します。";
 "Show Window Switcher" = "ウインドウ切替を表示";
 "Focus Sidebar" = "サイドバーにフォーカス";
@@ -155,9 +158,11 @@
 "Keyboard mode" = "キーボードモード";
 "Center the sidebar on screen" = "サイドバーを画面中央に表示";
 "Sidebar zoom" = "サイドバーの拡大率";
-"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "切り替えキーを押したままReturnを押すと、サイドバーが開いたままになります。?でコマンドを表示します。";
+"Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "修飾キーを放す前に Return を押すと、サイドバーを開いたままにできます。";
 "At the edge" = "画面の端";
 "Quick switch" = "クイック切り替え";
+"S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S 検索 · ? ヘルプ · ↩ 開いたまま";
+"S  Search   ·   ?  Commands" = "S 検索 · ? ヘルプ";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "グループとピン留めは共通です。切り替え時の順序とプレビューは個別に設定できます。";
 "Next / previous row" = "次の行 / 前の行";
 "Left / right half" = "左半分 / 右半分";

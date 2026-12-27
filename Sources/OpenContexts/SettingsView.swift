@@ -9,17 +9,15 @@ extension Notification.Name {
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General"
-    case updates = "Updates"
-    case views = "Views"
     case sidebar = "Sidebar"
     case shortcuts = "Shortcuts"
+    case updates = "Updates"
 
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .general: "slider.horizontal.3"
         case .updates: "arrow.down.circle"
-        case .views: "rectangle.on.rectangle"
         case .sidebar: "sidebar.left"
         case .shortcuts: "keyboard"
         }
@@ -33,18 +31,15 @@ struct SettingsView: View {
     @ObservedObject var shortcuts: ShortcutController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @State private var page: SettingsPage = .general
+    @State private var showSidebarLayout = false
 
     private var language: AppLanguage { settings.language }
 
     var body: some View {
         HStack(spacing: 0) {
             List(selection: $page) {
-                navigationItem(.general)
-                navigationItem(.updates)
-                Section(L10n.text("Features", language: language)) {
-                    navigationItem(.views)
-                    navigationItem(.sidebar)
-                    navigationItem(.shortcuts)
+                ForEach(SettingsPage.allCases) { destination in
+                    navigationItem(destination)
                 }
             }
             .listStyle(.sidebar)
@@ -53,11 +48,10 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 groupFileWarning
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 18) {
                         switch page {
                         case .general: generalSettings
                         case .updates: UpdateSettings(language: language)
-                        case .views: viewSettings
                         case .sidebar: sidebarSettings
                         case .shortcuts: shortcutSettings
                         }
@@ -65,6 +59,7 @@ struct SettingsView: View {
                     .padding(30)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .id(page)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
@@ -93,9 +88,8 @@ struct SettingsView: View {
 
     private func settingsRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(L10n.text(title, language: language) + ":")
-                .multilineTextAlignment(.trailing)
-                .frame(width: 130, alignment: .trailing)
+            Text(L10n.text(title, language: language))
+                .frame(width: 150, alignment: .leading)
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -103,74 +97,6 @@ struct SettingsView: View {
 
     private var generalSettings: some View {
         Group {
-            settingsRow("Keyboard mode") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
-                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
-                    )).toggleStyle(.checkbox)
-                    Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
-                        get: { settings.keyboardScale }, set: settings.setKeyboardScale
-                    )) {
-                        ForEach(AppSettings.keyboardScales, id: \.self) { scale in
-                            Text("\(Int(scale * 100))%").tag(scale)
-                        }
-                    }.pickerStyle(.segmented).frame(maxWidth: 320)
-                    Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            settingsRow("Window switcher") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
-                        get: { settings.showWindowsFromAllDesktops }, set: settings.setShowWindowsFromAllDesktops
-                    ))
-                    Text(L10n.text("The current desktop comes first. Windows on other desktops are grouped by desktop.", language: language))
-                        .foregroundStyle(.secondary)
-                }
-                .toggleStyle(.checkbox)
-            }
-            settingsRow("Show switcher on") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker(L10n.text("Show switcher on", language: language), selection: Binding(
-                        get: { settings.switcherDisplayMode }, set: settings.setSwitcherDisplayMode
-                    )) {
-                        ForEach(SwitcherDisplayMode.allCases) { mode in
-                            Text(mode.title(language)).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 200)
-                    if let caption = settings.switcherDisplayMode.caption(language) {
-                        Text(caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            settingsRow("Window search") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Open the switcher with a shortcut to search", language: language), isOn: Binding(
-                        get: { settings.searchShortcutEnabled }, set: settings.setSearchShortcutEnabled
-                    ))
-                    Text(L10n.format("Press %@, type to filter, then press Return to switch. Esc cancels.",
-                                     settings.searchShortcut.display, language: language))
-                        .foregroundStyle(.secondary)
-                    if settings.searchShortcutEnabled, settings.searchShortcutHasConflict {
-                        Text(L10n.text("This shortcut is already in use. Change it in Shortcuts.", language: language))
-                            .foregroundStyle(.red)
-                    }
-                }
-                .toggleStyle(.checkbox)
-            }
-            settingsRow("Menu bar") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Hide menu bar icon", language: language), isOn: Binding(
-                        get: { settings.hideMenuBarIcon }, set: settings.setHideMenuBarIcon
-                    ))
-                    Text(L10n.text("While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings.",
-                                   language: language))
-                        .foregroundStyle(.secondary)
-                }
-                .toggleStyle(.checkbox)
-            }
             settingsRow("Startup") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(L10n.text("Open at login", language: language), isOn: Binding(
@@ -190,6 +116,19 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.checkbox)
             }
+            settingsRow("Menu bar") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L10n.text("Hide menu bar icon", language: language), isOn: Binding(
+                        get: { settings.hideMenuBarIcon }, set: settings.setHideMenuBarIcon
+                    ))
+                    if settings.hideMenuBarIcon {
+                        Text(L10n.text("While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings.",
+                                       language: language))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
             settingsRow("Language") {
                 Picker(L10n.text("Language", language: language), selection: Binding(
                     get: { settings.language }, set: settings.setLanguage
@@ -201,10 +140,56 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 200)
             }
+            Divider()
+            settingsRow("Window switcher") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
+                        get: { settings.showWindowsFromAllDesktops }, set: settings.setShowWindowsFromAllDesktops
+                    ))
+                    if settings.showWindowsFromAllDesktops {
+                        Text(L10n.text("The current desktop comes first. Windows on other desktops are grouped by desktop.", language: language))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+            settingsRow("Show switcher on") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker(L10n.text("Show switcher on", language: language), selection: Binding(
+                        get: { settings.switcherDisplayMode }, set: settings.setSwitcherDisplayMode
+                    )) {
+                        ForEach(SwitcherDisplayMode.allCases) { mode in
+                            Text(mode.title(language)).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 200)
+                    if let caption = settings.switcherDisplayMode.caption(language) {
+                        Text(caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Divider()
+            permissionSettings
+        }
+    }
+
+    private func status(_ active: Bool, success: String, failure: String) -> some View {
+        Label {
+            Text(L10n.text(active ? success : failure, language: language))
+        } icon: {
+            Image(systemName: active ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(active ? Color.green : Color.orange)
+        }
+    }
+
+    private var permissionSettings: some View {
+        let hasWindows = windowService.windows.contains { settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace }
+        return Group {
             settingsRow(AccessibilitySettings.paneTitle) {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(L10n.text(windowService.hasAccessibility ? "Granted" : "Not granted", language: language))
+                    status(windowService.hasAccessibility, success: "Granted", failure: "Not granted")
+                    HStack(spacing: 16) {
                         Button(L10n.text("Open System Settings", language: language)) {
                             AccessibilitySettings.open(language: language)
                         }
@@ -212,6 +197,7 @@ struct SettingsView: View {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
                     }
+                    .buttonStyle(.link)
                     if !windowService.hasAccessibility {
                         Text(AccessibilitySettings.instructions(language: language))
                             .foregroundStyle(.secondary)
@@ -223,14 +209,14 @@ struct SettingsView: View {
                 }
             }
             settingsRow("Global shortcuts") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        Image(systemName: shortcuts.isRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(shortcuts.isRunning ? Color.green : Color.orange)
-                        Text(L10n.text(shortcuts.isRunning ? "Running" : "Not running", language: language))
-                        Text(settings.allWindowsShortcut.display).fontWeight(.semibold)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        status(shortcuts.isRunning, success: "Running", failure: "Not running")
+                        Button(settings.allWindowsShortcut.display) { page = .shortcuts }
+                            .buttonStyle(.link)
+                            .help(L10n.text("Shortcuts", language: language))
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: 16) {
                         Button(L10n.text("Restart Shortcuts", language: language)) {
                             _ = shortcuts.restart()
                         }
@@ -238,19 +224,12 @@ struct SettingsView: View {
                         Button(L10n.text("Show Window Switcher", language: language)) {
                             _ = shortcuts.beginManualSearch()
                         }
-                        .disabled(!shortcuts.isRunning || !windowService.windows.contains(where: {
-                            settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace
-                        }))
+                        .disabled(!shortcuts.isRunning || !hasWindows)
                     }
-                    if !windowService.hasAccessibility {
-                        Text(L10n.text("Allow Switchrail to control windows before using global shortcuts.",
-                                       language: language))
-                    } else if !windowService.windows.contains(where: {
-                        settings.showWindowsFromAllDesktops || $0.isOnCurrentSpace
-                    }) {
+                    .buttonStyle(.link)
+                    if windowService.hasAccessibility && windowService.hasCompletedInitialScan &&
+                        !windowService.windows.isEmpty && !hasWindows {
                         Text(L10n.text("No windows found. Check the permission above.", language: language))
-                    } else {
-                        Text(L10n.text("Hold the shortcut modifier to keep the switcher open.", language: language))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -297,45 +276,14 @@ struct SettingsView: View {
 
     private var viewSettings: some View {
         Group {
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 16) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                 GridRow {
-                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Color.clear.frame(width: 150, height: 1)
                     Text(L10n.text("At the edge", language: language)).bold()
-                    Text(L10n.text("Quick switch", language: language)).bold()
-                }
-                Divider()
-                GridRow {
-                    Text(L10n.text("Window order", language: language))
-                    orderPicker("Sidebar order", selection: Binding(
-                        get: { settings.sidebarUsesSavedOrder }, set: settings.setSidebarUsesSavedOrder
-                    ))
-                    orderPicker("Switcher order", selection: Binding(
-                        get: { settings.switcherUsesSidebarOrder }, set: settings.setSwitcherUsesSidebarOrder
-                    ))
-                }
-                GridRow(alignment: .firstTextBaseline) {
-                    Text(L10n.text("Groups", language: language))
-                    viewToggle("Enable groups", in: "Sidebar", isOn: Binding(
-                        get: { settings.sidebarGroupsEnabled }, set: settings.setSidebarGroupsEnabled
-                    ))
-                    VStack(alignment: .leading, spacing: 8) {
-                        viewToggle("Enable groups", in: "Window switcher", isOn: Binding(
-                            get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
-                        ))
-                        Toggle(L10n.text("Start in group mode", language: language), isOn: Binding(
-                            get: { settings.startsInGroupMode }, set: settings.setStartsInGroupMode
-                        ))
-                        .disabled(!settings.switcherGroupsEnabled)
+                    HStack {
+                        Text(L10n.text("Quick switch", language: language)).bold()
+                        Text(settings.allWindowsShortcut.display).foregroundStyle(.secondary)
                     }
-                }
-                GridRow {
-                    Text(L10n.text("Pins", language: language))
-                    viewToggle("Show pin icons", in: "Sidebar", isOn: Binding(
-                        get: { settings.sidebarShowsPins }, set: settings.setSidebarShowsPins
-                    ))
-                    viewToggle("Show pin icons", in: "Window switcher", isOn: Binding(
-                        get: { settings.switcherShowsPins }, set: settings.setSwitcherShowsPins
-                    ))
                 }
                 if #available(macOS 14.0, *) {
                     GridRow {
@@ -348,18 +296,42 @@ struct SettingsView: View {
                         ))
                     }
                 }
-            }
-            .toggleStyle(.checkbox)
-            Text(L10n.text("The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.", language: language))
-                .foregroundStyle(.secondary)
-            Divider()
-            if #available(macOS 14.0, *) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.text("Previews", language: language)).bold()
-                    Text(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
-                    Text(L10n.text("Previews stay in memory on this Mac. OpenContexts never saves or uploads them.", language: language))
-                        .foregroundStyle(.secondary)
+                GridRow {
+                    Text(L10n.text("Window order", language: language))
+                    orderPicker("Sidebar order", selection: Binding(
+                        get: { settings.sidebarUsesSavedOrder }, set: settings.setSidebarUsesSavedOrder
+                    ))
+                    orderPicker("Switcher order", selection: Binding(
+                        get: { settings.switcherUsesSidebarOrder }, set: settings.setSwitcherUsesSidebarOrder
+                    ))
                 }
+                GridRow {
+                    Text(L10n.text("Show pin icons", language: language))
+                    viewToggle("Show pin icons", in: "Sidebar", isOn: Binding(
+                        get: { settings.sidebarShowsPins }, set: settings.setSidebarShowsPins
+                    ))
+                    viewToggle("Show pin icons", in: "Window switcher", isOn: Binding(
+                        get: { settings.switcherShowsPins }, set: settings.setSwitcherShowsPins
+                    ))
+                }
+                GridRow(alignment: .top) {
+                    Text(L10n.text("Groups", language: language))
+                    viewToggle("Enable groups", in: "Sidebar", isOn: Binding(
+                        get: { settings.sidebarGroupsEnabled }, set: settings.setSidebarGroupsEnabled
+                    ))
+                    VStack(alignment: .leading, spacing: 8) {
+                        viewToggle("Enable groups", in: "Window switcher", isOn: Binding(
+                            get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
+                        ))
+                        if settings.switcherGroupsEnabled {
+                            Toggle(L10n.text("Start in group mode", language: language), isOn: Binding(
+                                get: { settings.startsInGroupMode }, set: settings.setStartsInGroupMode
+                            )).toggleStyle(.checkbox)
+                        }
+                    }
+                }
+            }
+            if #available(macOS 14.0, *) {
                 if settings.sidebarPreviewMode != .off || settings.switcherPreviewMode != .off {
                     ScreenRecordingAccess(language: language)
                 }
@@ -376,12 +348,17 @@ struct SettingsView: View {
             Text(L10n.text("Saved order", language: language)).tag(true)
         }
         .labelsHidden()
+        .frame(maxWidth: .infinity)
+        .help(L10n.text("The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.", language: language))
     }
 
     private func viewToggle(_ label: String, in view: String, isOn: Binding<Bool>) -> some View {
         let title = L10n.text(label, language: language)
         let context = L10n.text(view, language: language)
         return Toggle(title, isOn: isOn)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .labelsHidden()
             .accessibilityLabel(Text("\(context), \(title)"))
     }
 
@@ -392,7 +369,8 @@ struct SettingsView: View {
             }
         }
         .labelsHidden()
-        .frame(minWidth: 150)
+        .frame(maxWidth: .infinity)
+        .help(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
     }
 
     private var sidebarSettings: some View {
@@ -409,6 +387,33 @@ struct SettingsView: View {
                 .horizontalRadioGroupLayout()
                 .labelsHidden()
             }
+            DisclosureGroup(L10n.text("Sidebar layout", language: language), isExpanded: $showSidebarLayout) {
+                sidebarLayout.padding(.top, 12)
+            }
+            Divider()
+            viewSettings
+            Divider()
+            settingsRow("Keyboard mode") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
+                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
+                    )).toggleStyle(.checkbox)
+                    Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
+                        get: { settings.keyboardScale }, set: settings.setKeyboardScale
+                    )) {
+                        ForEach(AppSettings.keyboardScales, id: \.self) { scale in
+                            Text("\(Int(scale * 100))%").tag(scale)
+                        }
+                    }.pickerStyle(.segmented).frame(maxWidth: 320)
+                    Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var sidebarLayout: some View {
+        VStack(alignment: .leading, spacing: 14) {
             settingsRow("Sidebar position") {
                 Picker(L10n.text("Sidebar position", language: language), selection: Binding(
                     get: { settings.sidebarPosition }, set: settings.setSidebarPosition
@@ -436,16 +441,21 @@ struct SettingsView: View {
                 }
             }
             settingsRow("Display") {
-                Picker(L10n.text("Display", language: language), selection: Binding(
-                    get: { settings.sidebarItemDisplayMode }, set: settings.setSidebarItemDisplayMode
-                )) {
-                    ForEach(SidebarItemDisplayMode.allCases) { mode in
-                        Text(mode.title(language)).tag(mode)
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker(L10n.text("Display", language: language), selection: Binding(
+                        get: { settings.sidebarItemDisplayMode }, set: settings.setSidebarItemDisplayMode
+                    )) {
+                        ForEach(SidebarItemDisplayMode.allCases) { mode in
+                            Text(mode.title(language)).tag(mode)
+                        }
                     }
+                    .pickerStyle(.radioGroup)
+                    .horizontalRadioGroupLayout()
+                    .labelsHidden()
+                    Toggle(L10n.text("Show apps without windows", language: language), isOn: Binding(
+                        get: { settings.showWindowlessApps }, set: settings.setShowWindowlessApps
+                    )).toggleStyle(.checkbox)
                 }
-                .pickerStyle(.radioGroup)
-                .horizontalRadioGroupLayout()
-                .labelsHidden()
             }
             if settings.sidebarPosition != .bottom {
                 settingsRow("Sidebar width") {
@@ -467,70 +477,91 @@ struct SettingsView: View {
                     .disabled(settings.sidebarItemDisplayMode == .icon)
                 }
             }
-            settingsRow("Groups") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Toggle(L10n.text("Show Ungrouped (hidden when empty)", language: language), isOn: Binding(
-                        get: { settings.showUngrouped }, set: settings.setShowUngrouped
-                    ))
-                    .disabled(!settings.sidebarGroupsEnabled)
-                    Toggle(L10n.text("Show New Group button", language: language), isOn: Binding(
-                        get: { settings.showCreateGroup }, set: settings.setShowCreateGroup
-                    ))
-                    .disabled(!settings.sidebarGroupsEnabled)
-                    if !settings.sidebarGroupsEnabled {
-                        Button(L10n.text("Manage sidebar groups in Views", language: language)) { page = .views }
-                            .buttonStyle(.link)
+            if settings.sidebarGroupsEnabled {
+                settingsRow("Groups") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(L10n.text("Show Ungrouped (hidden when empty)", language: language), isOn: Binding(
+                            get: { settings.showUngrouped }, set: settings.setShowUngrouped
+                        ))
+                        Toggle(L10n.text("Show New Group button", language: language), isOn: Binding(
+                            get: { settings.showCreateGroup }, set: settings.setShowCreateGroup
+                        ))
                     }
-                    Toggle(L10n.text("Show apps without windows", language: language), isOn: Binding(
-                        get: { settings.showWindowlessApps }, set: settings.setShowWindowlessApps
-                    ))
+                    .toggleStyle(.checkbox)
                 }
-                .toggleStyle(.checkbox)
             }
         }
     }
 
     private var shortcutSettings: some View {
         Group {
+            Text(L10n.text("Click a shortcut to record. Esc cancels; Shift switches backward.", language: language))
+                .foregroundStyle(.secondary)
             ForEach(ShortcutTarget.allCases, id: \.self) { target in
                 settingsRow(target.title) {
-                    HStack {
-                        shortcutButton(target: target)
-                        if target == .sidebar, settings.sidebarShortcut != nil {
-                            Button(L10n.text("Disable", language: language)) {
-                                shortcuts.cancelRecording()
-                                settings.disableSidebarShortcut()
-                            }
-                        }
-                        if target == .groupMode, settings.groupModeShortcut != nil {
-                            Button(L10n.text("Restore defaults", language: language)) {
-                                shortcuts.cancelRecording()
-                                settings.resetGroupModeShortcut()
+                    if target == .search {
+                        searchShortcutSettings
+                    } else {
+                        HStack {
+                            shortcutButton(target: target)
+                                .disabled(target == .groupMode && !settings.switcherGroupsEnabled)
+                            if target == .groupMode, settings.groupModeShortcut != nil {
+                                Button {
+                                    shortcuts.cancelRecording()
+                                    settings.resetGroupModeShortcut()
+                                } label: {
+                                    Image(systemName: "arrow.counterclockwise")
+                                }
+                                .help(L10n.text("Restore defaults", language: language))
+                                .accessibilityLabel(L10n.text("Restore defaults", language: language))
                             }
                         }
                     }
-                    .disabled(target == .groupMode && !settings.switcherGroupsEnabled)
                 }
             }
-            settingsRow("Shortcuts") {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(L10n.text("Click a shortcut to record. Esc cancels; Shift switches backward.", language: language))
-                        .foregroundStyle(.secondary)
-                    Text(L10n.text("Press ? in the sidebar for keyboard commands. Esc returns to your previous app.", language: language))
-                        .foregroundStyle(.secondary)
-                    DisclosureGroup(L10n.text("Sidebar shortcuts", language: language)) {
-                        Text(SidebarKeyboardController.help(bottom: settings.sidebarPosition == .bottom, language: language))
-                            .lineSpacing(5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 8)
-                    }
-                    Button(L10n.text("Restore defaults", language: language)) {
+            if let error = shortcuts.recordingErrorKey {
+                Text(L10n.text(error, language: language)).foregroundStyle(.red)
+            }
+            Button(L10n.text("Restore defaults", language: language)) {
+                shortcuts.cancelRecording()
+                settings.resetShortcuts()
+            }
+            Divider()
+            Text(L10n.format("Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help.",
+                             settings.allWindowsShortcut.display, language: language))
+            DisclosureGroup(L10n.text("Sidebar shortcuts", language: language)) {
+                Text(SidebarKeyboardController.help(bottom: settings.sidebarPosition == .bottom, language: language))
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            }
+        }
+    }
+
+    private var searchShortcutSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                shortcutButton(target: .search)
+                    .disabled(!settings.searchShortcutEnabled)
+                Toggle(L10n.text("Open the switcher with a shortcut to search", language: language), isOn: Binding(
+                    get: { settings.searchShortcutEnabled },
+                    set: { enabled in
                         shortcuts.cancelRecording()
-                        settings.resetShortcuts()
+                        settings.setSearchShortcutEnabled(enabled)
                     }
-                    if let error = shortcuts.recordingErrorKey {
-                        Text(L10n.text(error, language: language)).foregroundStyle(.red)
-                    }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            if settings.searchShortcutEnabled {
+                if settings.searchShortcutHasConflict {
+                    Text(L10n.text("Shortcuts must be different.", language: language))
+                        .foregroundStyle(.red)
+                } else {
+                    Text(L10n.format("Press %@, type to filter, then press Return to switch. Esc cancels.",
+                                     settings.searchShortcut.display, language: language))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -538,8 +569,9 @@ struct SettingsView: View {
 
     private func shortcutButton(target: ShortcutTarget) -> some View {
         let recording = shortcuts.recordingTarget == target
+        let groupArrows = settings.sidebarPosition == .bottom ? "↑ / ↓" : "← / →"
         let display = settings.shortcut(for: target)?.display
-            ?? (target == .groupMode ? "← / →" : L10n.text("Off", language: language))
+            ?? (target == .groupMode ? groupArrows : L10n.text("Off", language: language))
         return Button(recording ? L10n.text("Press shortcut…", language: language) : display) {
             if recording {
                 shortcuts.cancelRecording()
@@ -574,6 +606,7 @@ struct SettingsView: View {
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)
+                view._showSidebarLayout = State(initialValue: true)
                 let host = NSHostingView(rootView: view)
                 host.frame = NSRect(x: 0, y: 0, width: 840, height: 600)
                 host.layoutSubtreeIfNeeded()
@@ -655,31 +688,41 @@ private struct UpdateSettings: View {
 private struct ScreenRecordingAccess: View {
     let language: AppLanguage
     @State private var granted = false
+    @State private var requestedAccess = false
     @State private var failedToOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(L10n.text("Screen Recording", language: language)).bold()
+                Text(L10n.text("Screen Recording", language: language)).fontWeight(.medium)
                 Text(L10n.text(granted ? "Granted" : "Not granted", language: language))
                     .foregroundStyle(.secondary)
             }
-            if !granted {
+            if requestedAccess {
+                Text(L10n.text("If previews still show app icons after granting access, quit and reopen Switchrail.", language: language))
+                    .foregroundStyle(.secondary)
+            } else if !granted {
                 Text(L10n.text("Allow Screen Recording for previews. Until then, you’ll see app icons.", language: language))
-                HStack {
+            }
+            HStack {
+                if !granted {
                     Button(L10n.text("Request access", language: language)) {
+                        requestedAccess = true
                         granted = CGRequestScreenCaptureAccess()
                     }
-                    Button(L10n.text("Open System Settings", language: language)) {
-                        let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                        failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
-                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                if failedToOpen {
-                    Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
+                Button(L10n.text("Open System Settings", language: language)) {
+                    let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                    failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
+                    requestedAccess = !failedToOpen
                 }
             }
+            if failedToOpen {
+                Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
+            }
         }
+        .help(L10n.text("Previews stay in memory on this Mac. OpenContexts never saves or uploads them.", language: language))
         .onAppear { granted = CGPreflightScreenCaptureAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             granted = CGPreflightScreenCaptureAccess()
