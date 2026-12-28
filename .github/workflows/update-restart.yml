@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   widths:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 14
     env:
       SIGNING_MODE: adhoc
