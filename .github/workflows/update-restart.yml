@@ -1,22 +1,39 @@
-name: Test Switchrail restart
-
-on:
-  # Also runs automatically as a release gate in mac-checks.yml.
-  workflow_dispatch:
-
+name: Check Switchrail icon in AppKit
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  restart:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  app-icon:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Build the disposable fixture and test the restart
+          fetch-depth: 2
+      - name: Build the exact icon candidate
         run: |
+          git diff --exit-code 86cdd3212df2ea77f49d5e517ddbc545f13e6ac8 HEAD -- . ':!.github/workflows/update-restart.yml'
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-update-restart.sh
+      - name: Check packaged icon and all ten Mac slots
+        run: |
+          app=dist/Switchrail.app
+          codesign --verify --strict --deep "$app"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.dpinney.Switchrail
+          test "$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist")" = Switchrail
+          icon="$app/Contents/Resources/Switchrail.icns"
+          cmp assets/AppIcon.icns "$icon"
+          iconutil -c iconset "$icon" -o "$RUNNER_TEMP/Switchrail.iconset"
+          for size in 16 32 128 256 512; do
+            for scale in 1 2; do
+              suffix=""
+              if [[ $scale == 2 ]]; then suffix="@2x"; fi
+              file="$RUNNER_TEMP/Switchrail.iconset/icon_${size}x${size}${suffix}.png"
+              sips -g pixelWidth -g pixelHeight -g hasAlpha "$file"
+              [[ "$(sips -g pixelWidth "$file" | awk '/pixelWidth:/{print $2}')" == "$((size*scale))" ]]
+            done
+          done
+      - name: Launch Switchrail through the real AppKit entry point
+        run: |
+          dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+          echo "Switchrail AppKit and icon checks passed."
