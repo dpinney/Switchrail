@@ -14,6 +14,8 @@ The solid vermilion highlight shows the keyboard target. A light tint and short 
 
 **To search, press S or / first.** You can then release ⌘ and type any name, including letters used for commands. Return opens a match and Escape cancels. While cycling, **⌘W asks the selected window to close**. This is a change from the automatic type-to-filter behavior before 0.12.
 
+**Switcher width.** Go to **Settings → Sidebar → Switcher width** to give long window titles more room in `⌘Tab`. Choose 20–80% of each display’s usable width. The reset arrow restores 35%. On narrow screens the switcher keeps enough room for search. This setting leaves the edge sidebar’s width alone.
+
 In **Settings → Sidebar → Keyboard mode**, choose whether to center the sidebar and set the zoom to 100%, 125% or 150%. The default is centered at 125%. Escape restores your edge placement, size and visibility. A bottom bar stays horizontal.
 
 Use **Settings → Sidebar** to customize quick switching separately from the regular sidebar. Both use the same windows, pins and groups.
@@ -30,7 +32,7 @@ Use **Settings → Sidebar** to customize quick switching separately from the re
 
 **Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar → Sidebar layout → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, turn off **Show apps without windows** and avoid trailing empty groups.
 
-**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The bar switches to compact icons when titles no longer fit. Scroll with the mouse wheel or trackpad to reach overflow. The sidebar uses native Liquid Glass on macOS 26 with the current SDK and falls back to the system visual effect on older versions.
+**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The edge bar switches to compact icons when titles no longer fit. In `⌘Tab`, titles stay visible and the bar scrolls to the selection. Scroll with the mouse wheel or trackpad to reach overflow. The sidebar uses native Liquid Glass on macOS 26 with the current SDK and falls back to the system visual effect on older versions.
 
 **Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
 
@@ -38,7 +40,7 @@ Use **Settings → Sidebar** to customize quick switching separately from the re
 
 **Previews** are off by default. On macOS 14 or later, open **Settings → Sidebar**. In the **Previews** row, set **Quick switch** to **Snapshot** or **Live** and grant Screen Recording to Switchrail. Use **At the edge** separately for the regular sidebar. If you just granted access and still see icons, quit and reopen Switchrail.
 
-Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. A small app icon sits at the lower right of each preview. When macOS cannot capture a window, the icon appears on its own.
+Quick switch uses smaller thumbnails in both modes to leave more space for titles. Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. A small app icon sits at the lower right of each preview. When macOS cannot capture a window, the icon appears on its own.
 
 ## Switch between windows on Mac
 
@@ -228,6 +230,11 @@ All three modes require the GitHub Actions secret `SPARKLE_ED_PRIVATE_KEY`, whos
 Without Apple distribution credentials, you can set the repository variable `RELEASE_SIGNING_MODE` to `self-signed`. This mode still produces EdDSA-signed updates, but it is not notarized by Apple and Gatekeeper may prevent it from opening. Switching from an older ad-hoc signed version to the fixed certificate may require granting Accessibility permission once again. Later versions can retain a stable code identity as long as they use the same certificate, app identifier, and installation path. Apple does not recommend publicly distributing apps with self-signed certificates. Set the variable to `adhoc` for internal testing, though each update may require permission again. Remove the variable or set it to `developer-id` to restore the Developer ID release process.
 
 </details>
+
+### In review
+
+- **App icon.** [Compare the violet arrows with 1.0.1 at Dock sizes](docs/screenshots/switchrail-icon-sizes.png). The [macOS 26 check](https://github.com/dpinney/Switchrail/actions/runs/52370832872) verified all ten packaged icon sizes and launched the app.
+- **Command-Tab.** [Compare 1.0.1 with 20%, 35% and 60% widths](docs/screenshots/switchrail-width.png). At 125% zoom on a 1,920-point display, all four sample titles fit at 35%. With previews and app names, each row shrank from 50 to 40 points before zoom. The [macOS 15 check](https://github.com/dpinney/Switchrail/actions/runs/52372425128) used simulated shortcut input and sample images. Before release, check the global shortcut and screen capture with real apps across multiple displays.
 
 ### Window resizing under consideration
 

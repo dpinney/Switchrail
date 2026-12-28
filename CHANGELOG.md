@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Adjust **Settings → Sidebar → Switcher width** to see more of each window title in ⌘Tab. The default is 35% of the usable width of each display. Your regular sidebar keeps its own width.
+- Snapshot and Live previews take up less room in the switcher. The bottom switcher scrolls to the selected window and keeps titles visible.
+- Switchrail has a new violet app icon with the same two arrows.
+
+### 更新
+
+- 在「设置 → 应用栏 → 切换器宽度」中调整 ⌘Tab 面板的宽度，以显示更完整的窗口标题。默认为每台显示器可用宽度的 35%，不影响屏幕边缘的应用栏宽度。
+- 切换器中的快照和实时预览更小。底部切换器会保留标题并滚动到所选窗口。
+- 新的紫色应用图标保留了原来的双箭头。
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed
