@@ -10,7 +10,9 @@ extension Notification.Name {
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General"
     case sidebar = "Sidebar"
+    case layout = "Sidebar layout"
     case shortcuts = "Shortcuts"
+    case sidebarShortcuts = "Sidebar shortcuts"
     case updates = "Updates"
 
     var id: String { rawValue }
@@ -19,7 +21,9 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "slider.horizontal.3"
         case .updates: "arrow.down.circle"
         case .sidebar: "sidebar.left"
+        case .layout: "rectangle.split.3x1"
         case .shortcuts: "keyboard"
+        case .sidebarShortcuts: "command"
         }
     }
 }
@@ -31,7 +35,7 @@ struct SettingsView: View {
     @ObservedObject var shortcuts: ShortcutController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @State private var page: SettingsPage = .general
-    @State private var showSidebarLayout = false
+    private static let size = NSSize(width: 884, height: 600)
 
     private var language: AppLanguage { settings.language }
 
@@ -43,7 +47,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .frame(width: 170)
+            .frame(width: 214)
             Divider()
             VStack(spacing: 0) {
                 groupFileWarning
@@ -53,7 +57,9 @@ struct SettingsView: View {
                         case .general: generalSettings
                         case .updates: UpdateSettings(language: language)
                         case .sidebar: sidebarSettings
+                        case .layout: sidebarLayout
                         case .shortcuts: shortcutSettings
+                        case .sidebarShortcuts: sidebarShortcuts
                         }
                     }
                     .padding(30)
@@ -65,7 +71,7 @@ struct SettingsView: View {
         }
         .font(.system(size: 13))
         .tint(Color(nsColor: appAccentColor))
-        .frame(width: 840, height: 600)
+        .frame(width: Self.size.width, height: Self.size.height)
         .onChange(of: page) { _ in shortcuts.cancelRecording() }
         .onReceive(NotificationCenter.default.publisher(for: .switchrailShowUpdates)) { _ in
             page = .updates
@@ -81,8 +87,10 @@ struct SettingsView: View {
 
     private func navigationItem(_ destination: SettingsPage) -> some View {
         Label(L10n.text(destination.rawValue, language: language), systemImage: destination.symbol)
-            .font(.system(size: 14))
-            .padding(.vertical, 5)
+            .font(.system(size: 13, weight: page == destination ? .semibold : .regular))
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
             .tag(destination)
     }
 
@@ -304,10 +312,7 @@ struct SettingsView: View {
                 GridRow {
                     Color.clear.frame(width: 150, height: 1)
                     Text(L10n.text("At the edge", language: language)).bold()
-                    HStack {
-                        Text(L10n.text("Quick switch", language: language)).bold()
-                        Text(settings.allWindowsShortcut.display).foregroundStyle(.secondary)
-                    }
+                    Text(L10n.text("Quick switch", language: language)).bold()
                 }
                 if #available(macOS 14.0, *) {
                     GridRow {
@@ -408,8 +413,72 @@ struct SettingsView: View {
         .help(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
     }
 
+    private func heading(_ key: String, shortcut: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Text(L10n.text(key, language: language))
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if shortcut { keycap(settings.allWindowsShortcut.display) }
+        }
+    }
+
+    private func keycap(_ value: String) -> some View {
+        Text(verbatim: value)
+            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .padding(.horizontal, 7)
+            .frame(minWidth: 26, minHeight: 21)
+            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.12), lineWidth: 1))
+            .fixedSize()
+    }
+
+    private func widthControl(_ label: String, value: Binding<Double>, range: ClosedRange<Double>,
+                              reset: Double, unit: String) -> some View {
+        settingsRow(label) {
+            HStack(spacing: 12) {
+                SidebarWidthSlider(value: value, language: language, range: range, label: label)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                Text(verbatim: "\(Int(value.wrappedValue))\(unit)")
+                    .monospacedDigit().frame(minWidth: 48, alignment: .trailing)
+                Button {
+                    value.wrappedValue = reset
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                }
+                .help(L10n.text("Restore defaults", language: language))
+                .accessibilityLabel(L10n.text("Restore defaults", language: language) + " · " + L10n.text(label, language: language))
+            }
+        }
+    }
+
     private var sidebarSettings: some View {
         Group {
+            heading("Quick switch", shortcut: true)
+            GroupBox {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        widthControl("Switcher width",
+                                     value: Binding(get: { settings.switcherWidthPercent }, set: settings.setSwitcherWidthPercent),
+                                     range: AppSettings.switcherWidthRange, reset: AppSettings.defaultSwitcherWidthPercent, unit: "%")
+                        Text(L10n.text("Width of the usable area on each display.", language: language))
+                            .font(.callout).foregroundStyle(.secondary).padding(.leading, 166)
+                    }
+                    Divider()
+                    settingsRow("Sidebar zoom") {
+                        Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
+                            get: { settings.keyboardScale }, set: settings.setKeyboardScale
+                        )) {
+                            ForEach(AppSettings.keyboardScales, id: \.self) { scale in
+                                Text("\(Int(scale * 100))%").tag(scale)
+                            }
+                        }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 255)
+                    }
+                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
+                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
+                    )).toggleStyle(.checkbox).padding(.leading, 166)
+                }.padding(10)
+            }
             settingsRow("Sidebar") {
                 Picker(L10n.text("Sidebar", language: language), selection: Binding(
                     get: { settings.sidebarMode }, set: settings.setSidebarMode
@@ -418,67 +487,53 @@ struct SettingsView: View {
                         Text(mode.title(language)).tag(mode)
                     }
                 }
-                .pickerStyle(.radioGroup)
-                .horizontalRadioGroupLayout()
+                .pickerStyle(.segmented)
                 .labelsHidden()
-            }
-            DisclosureGroup(L10n.text("Sidebar layout", language: language), isExpanded: $showSidebarLayout) {
-                sidebarLayout.padding(.top, 12)
             }
             Divider()
             viewSettings
-            Divider()
-            settingsRow("Switcher width") {
-                HStack(spacing: 12) {
-                    SidebarWidthSlider(
-                        value: Binding(get: { settings.switcherWidthPercent }, set: settings.setSwitcherWidthPercent),
-                        language: language, range: AppSettings.switcherWidthRange, label: "Switcher width"
-                    )
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 28)
-                    Text(verbatim: "\(Int(settings.switcherWidthPercent))%").monospacedDigit()
-                    Button {
-                        settings.setSwitcherWidthPercent(AppSettings.defaultSwitcherWidthPercent)
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                    }
-                    .help(L10n.text("Restore defaults", language: language))
-                    .accessibilityLabel(L10n.text("Restore defaults", language: language) + " · " + L10n.text("Switcher width", language: language))
-                }
-            }
-            settingsRow("Keyboard mode") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
-                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
-                    )).toggleStyle(.checkbox)
-                    Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
-                        get: { settings.keyboardScale }, set: settings.setKeyboardScale
-                    )) {
-                        ForEach(AppSettings.keyboardScales, id: \.self) { scale in
-                            Text("\(Int(scale * 100))%").tag(scale)
-                        }
-                    }.pickerStyle(.segmented).frame(maxWidth: 320)
-                    Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
-    private var sidebarLayout: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            settingsRow("Sidebar position") {
-                Picker(L10n.text("Sidebar position", language: language), selection: Binding(
-                    get: { settings.sidebarPosition }, set: settings.setSidebarPosition
-                )) {
-                    ForEach(SidebarPosition.allCases) { position in
-                        Text(position.title(language)).tag(position)
+    private func positionChoice(_ position: SidebarPosition) -> some View {
+        let selected = settings.sidebarPosition == position
+        let edge: Alignment = position == .bottom ? .bottom : (position == .left ? .leading : .trailing)
+        return Button {
+            settings.setSidebarPosition(position)
+        } label: {
+            VStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(.primary.opacity(0.06))
+                    .frame(width: 86, height: 54)
+                    .overlay(alignment: edge) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(selected ? Color.accentColor : Color.secondary)
+                            .frame(width: position == .bottom ? 76 : 18, height: position == .bottom ? 12 : 44)
+                            .padding(5)
                     }
-                }
-                .pickerStyle(.radioGroup)
-                .horizontalRadioGroupLayout()
-                .labelsHidden()
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.4)))
+                Text(position.title(language)).fontWeight(selected ? .semibold : .regular)
             }
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(Color.accentColor.opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.24), lineWidth: selected ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(position.title(language))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var sidebarLayout: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            heading("Sidebar layout")
+            Text(L10n.text("Sidebar position", language: language)).fontWeight(.medium)
+            HStack(spacing: 14) {
+                ForEach(SidebarPosition.allCases) { position in positionChoice(position) }
+            }
+            Divider()
             if settings.sidebarPosition != .bottom {
                 settingsRow("Vertical alignment") {
                     Picker(L10n.text("Vertical alignment", language: language), selection: Binding(
@@ -488,47 +543,25 @@ struct SettingsView: View {
                             Text(alignment.title(language)).tag(alignment)
                         }
                     }
-                    .pickerStyle(.radioGroup)
-                    .horizontalRadioGroupLayout()
+                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
             }
             settingsRow("Display") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker(L10n.text("Display", language: language), selection: Binding(
-                        get: { settings.sidebarItemDisplayMode }, set: settings.setSidebarItemDisplayMode
-                    )) {
-                        ForEach(SidebarItemDisplayMode.allCases) { mode in
-                            Text(mode.title(language)).tag(mode)
-                        }
+                Picker(L10n.text("Display", language: language), selection: Binding(
+                    get: { settings.sidebarItemDisplayMode }, set: settings.setSidebarItemDisplayMode
+                )) {
+                    ForEach(SidebarItemDisplayMode.allCases) { mode in
+                        Text(mode.title(language)).tag(mode)
                     }
-                    .pickerStyle(.radioGroup)
-                    .horizontalRadioGroupLayout()
-                    .labelsHidden()
-                    Toggle(L10n.text("Show apps without windows", language: language), isOn: Binding(
-                        get: { settings.showWindowlessApps }, set: settings.setShowWindowlessApps
-                    )).toggleStyle(.checkbox)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
             if settings.sidebarPosition != .bottom {
-                settingsRow("Sidebar width") {
-                    HStack(spacing: 12) {
-                        SidebarWidthSlider(
-                            value: Binding(get: { settings.sidebarWidth }, set: settings.setSidebarWidth),
-                            language: language
-                        )
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                        Button {
-                            settings.setSidebarWidth(AppSettings.defaultSidebarWidth)
-                        } label: {
-                            Image(systemName: "arrow.counterclockwise")
-                        }
-                        .help(L10n.text("Restore defaults", language: language))
-                        .accessibilityLabel(L10n.text("Restore defaults", language: language))
-                    }
+                widthControl("Sidebar width", value: Binding(get: { settings.sidebarWidth }, set: settings.setSidebarWidth),
+                             range: AppSettings.sidebarWidthRange, reset: AppSettings.defaultSidebarWidth, unit: " pt")
                     .disabled(settings.sidebarItemDisplayMode == .icon)
-                }
             }
             if settings.sidebarGroupsEnabled {
                 settingsRow("Groups") {
@@ -582,12 +615,42 @@ struct SettingsView: View {
             Divider()
             Text(L10n.format("Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help.",
                              settings.allWindowsShortcut.display, language: language))
-            DisclosureGroup(L10n.text("Sidebar shortcuts", language: language)) {
-                Text(SidebarKeyboardController.help(bottom: settings.sidebarPosition == .bottom, language: language))
-                    .lineSpacing(5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
+        }
+    }
+
+    private func commandSection(_ section: SidebarKeyboardController.CommandGroup) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.text(section.title, language: language))
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Divider()
+            ForEach(section.entries.indices, id: \.self) { index in
+                let entry = section.entries[index]
+                HStack(spacing: 8) {
+                    Text(L10n.text(entry.action, language: language))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    keycap(entry.keys)
+                }
+                .accessibilityElement(children: .combine)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var sidebarShortcuts: some View {
+        let sections = SidebarKeyboardController.commandGroups(bottom: settings.sidebarPosition == .bottom)
+        return VStack(alignment: .leading, spacing: 14) {
+            heading("Sidebar shortcuts", shortcut: true)
+            Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
+                .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 30) {
+                ForEach([sections.prefix(2), sections.dropFirst(2)], id: \.startIndex) { column in
+                    VStack(alignment: .leading, spacing: 24) {
+                        ForEach(column, id: \.title) { section in commandSection(section) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            }.padding(.top, 6)
         }
     }
 
@@ -659,23 +722,36 @@ struct SettingsView: View {
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)
-                view._showSidebarLayout = State(initialValue: true)
                 let host = NSHostingView(rootView: view)
-                host.frame = NSRect(x: 0, y: 0, width: 840, height: 600)
+                host.frame = NSRect(origin: .zero, size: Self.size)
                 host.layoutSubtreeIfNeeded()
                 let controls = sliders(in: host)
-                guard page == .sidebar else {
-                    if !controls.isEmpty { return false }
-                    continue
+                if position == .right, [.sidebar, .layout, .shortcuts, .sidebarShortcuts].contains(page),
+                   let path = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"], path.hasPrefix("/") {
+                    let directory = URL(fileURLWithPath: path, isDirectory: true)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        host.wantsLayer = true
+                        try PanelSmokeCheck.exportView(host, to: directory, name: "settings-\(page.rawValue)")
+                    } catch {
+                        NSLog("Settings export failed: %@", String(describing: error))
+                        return false
+                    }
                 }
                 func hasSlider(_ range: ClosedRange<Double>, _ value: Double) -> Bool {
-                    controls.contains { $0.minValue == range.lowerBound && $0.maxValue == range.upperBound
-                        && $0.doubleValue == value && $0.frame.width > 100 }
+                    controls.count == 1 && controls.contains {
+                        $0.minValue == range.lowerBound && $0.maxValue == range.upperBound
+                            && $0.doubleValue == value && $0.frame.width > 100
+                    }
                 }
-                guard controls.count == (position == .bottom ? 1 : 2),
-                      hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent),
-                      position == .bottom || hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth)
-                else { return false }
+                switch page {
+                case .sidebar:
+                    guard hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent) else { return false }
+                case .layout where position != .bottom:
+                    guard hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth) else { return false }
+                default:
+                    guard controls.isEmpty else { return false }
+                }
             }
         }
         return true

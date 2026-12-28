@@ -111,7 +111,6 @@ final class AppSettings: ObservableObject {
     @Published private(set) var switcherShowsPins: Bool
     @Published private var sidebarAppNamesOverride: Bool?
     @Published private var switcherAppNamesOverride: Bool?
-    @Published private(set) var showWindowlessApps: Bool
     @Published private(set) var showUngrouped: Bool
     @Published private(set) var showCreateGroup: Bool
     @Published private(set) var language: AppLanguage
@@ -142,7 +141,7 @@ final class AppSettings: ObservableObject {
         let keys = [
             "sidebarMode", "sidebarPosition", "sidebarItemDisplayMode", "sidebarVerticalAlignment",
             "sidebarWidth", "sidebarPreviewMode", "switcherPreviewMode", "sidebarUsesSavedOrder",
-            "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins", "showWindowlessApps",
+            "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins",
             "showUngrouped", "showCreateGroup", "language", "searchShortcutEnabled",
             "sidebarGroupsEnabled", "switcherGroupsEnabled", "startsInGroupMode", "hideMenuBarIcon",
             "showWindowsFromAllDesktops", "switcherDisplayMode"
@@ -213,7 +212,6 @@ final class AppSettings: ObservableObject {
         sidebarVerticalAlignment = SidebarVerticalAlignment(
             rawValue: defaults.string(forKey: "sidebarVerticalAlignment") ?? ""
         ) ?? .bottom
-        showWindowlessApps = defaults.object(forKey: "showWindowlessApps") as? Bool ?? true
         showUngrouped = defaults.object(forKey: "showUngrouped") as? Bool ?? true
         showCreateGroup = defaults.object(forKey: "showCreateGroup") as? Bool ?? true
         let percent = defaults.object(forKey: "switcherWidthPercent") as? Double ?? Self.defaultSwitcherWidthPercent
@@ -337,11 +335,6 @@ final class AppSettings: ObservableObject {
         guard width.isFinite else { return }
         sidebarWidth = min(max(width, Self.sidebarWidthRange.lowerBound), Self.sidebarWidthRange.upperBound)
         defaults.set(sidebarWidth, forKey: "sidebarWidth")
-    }
-
-    func setShowWindowlessApps(_ show: Bool) {
-        showWindowlessApps = show
-        defaults.set(show, forKey: "showWindowlessApps")
     }
 
     func setShowCreateGroup(_ show: Bool) {
@@ -517,7 +510,7 @@ final class AppSettings: ObservableObject {
         initial.setShowWindowsFromAllDesktops(false)
         guard !AppSettings(defaults: defaults).showWindowsFromAllDesktops else { return false }
         guard initial.sidebarMode == .always, initial.sidebarVerticalAlignment == .bottom,
-              initial.showUngrouped, initial.showCreateGroup, initial.showWindowlessApps,
+              initial.showUngrouped, initial.showCreateGroup,
               initial.sidebarWidth == Self.defaultSidebarWidth else { return false }
         for width in [Self.sidebarWidthRange.lowerBound, Self.defaultSidebarWidth, Self.sidebarWidthRange.upperBound] {
             initial.setSidebarWidth(width)
@@ -538,12 +531,11 @@ final class AppSettings: ObservableObject {
         guard AppSettings(defaults: defaults).sidebarWidth == Self.defaultSidebarWidth else { return false }
         initial.setSidebarMode(.hidden)
         initial.setSidebarVerticalAlignment(.top)
-        initial.setShowWindowlessApps(false)
         initial.setShowUngrouped(false)
         initial.setShowCreateGroup(false)
         let hidden = AppSettings(defaults: defaults)
         guard hidden.sidebarMode == .hidden, hidden.sidebarVerticalAlignment == .top,
-              !hidden.showWindowlessApps, !hidden.showUngrouped, !hidden.showCreateGroup else { return false }
+              !hidden.showUngrouped, !hidden.showCreateGroup else { return false }
         initial.setSidebarVerticalAlignment(.bottom)
         guard AppSettings(defaults: defaults).sidebarVerticalAlignment == .bottom else { return false }
         defaults.set("invalid", forKey: "sidebarVerticalAlignment")

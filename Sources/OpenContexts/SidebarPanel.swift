@@ -31,7 +31,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var materialConstraints: [NSLayoutConstraint] = []
     private weak var createButton: CallbackButton?
     private let stack = SidebarStackView()
-    private let onReopen: (RunningApp) -> Void
     private let onActivate: (String) -> Void
     private let canCloseWindow: CloseProbe
     private let onCloseWindow: (String) -> Void
@@ -61,7 +60,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var destinationDragging = false
     private var originalRowOrder: [SidebarItemView]?
     private var renderedGroups: [WindowGroup] = []
-    private var renderedApps: [RunningApp] = []
     private var renderedWindows: [String: [WindowInfo]] = [:]
     private var renderedPosition: SidebarPosition = .right
     private var renderedItemDisplayMode: SidebarItemDisplayMode = .iconAndTitle
@@ -121,7 +119,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private struct PendingSidebarUpdate {
         let groups: [WindowGroup]
-        let windowlessApps: [RunningApp]
         let windowsByGroup: [String: [WindowInfo]]
         let alwaysVisible: Bool
         let fullscreen: Bool
@@ -146,7 +143,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     init(screen: NSScreen, onActivate: @escaping (String) -> Void,
-         onReopen: @escaping (RunningApp) -> Void,
          canCloseWindow: @escaping CloseProbe, onCloseWindow: @escaping (String) -> Void,
          windowPinPosition: @escaping (String) -> Int?,
          onTogglePin: @escaping (String) -> Void,
@@ -155,7 +151,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
          onRenameGroup: @escaping (String, String) -> Void,
          onDeleteGroup: @escaping (String) -> Void) {
         self.displayScreen = screen
-        self.onReopen = onReopen
         self.onActivate = onActivate
         self.canCloseWindow = canCloseWindow
         self.onCloseWindow = onCloseWindow
@@ -271,8 +266,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             case let .group(id):
                 if row.showsOnlyCreateButton { return (.create, row) }
                 return (.group(id), row)
-            case let .app(pid): return (.app(pid), row)
-            case .appHeader: return nil
             }
         }
     }
@@ -498,7 +491,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     func update(groups: [WindowGroup], windowsByGroup: [String: [WindowInfo]],
-                windowlessApps: [RunningApp] = [],
                 alwaysVisible: Bool, fullscreen: Bool, enabled: Bool = true,
                 showUngrouped: Bool = true, showCreateGroup: Bool = true,
                 verticalAlignment: SidebarVerticalAlignment = .center,
@@ -525,7 +517,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         self.alwaysVisible = alwaysVisible
         self.fullscreen = fullscreen
         guard !dragging else {
-            pendingUpdate = PendingSidebarUpdate(groups: groups, windowlessApps: windowlessApps,
+            pendingUpdate = PendingSidebarUpdate(groups: groups,
                                                  windowsByGroup: windowsByGroup,
                                                  alwaysVisible: alwaysVisible, fullscreen: fullscreen,
                                                  enabled: enabled, showUngrouped: showUngrouped,
@@ -567,7 +559,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
         if displayModeChanged { renderedItemDisplayMode = itemDisplayMode }
         if languageChanged { renderedLanguage = language }
-        guard groups != renderedGroups || windowsByGroup != renderedWindows || windowlessApps != renderedApps
+        guard groups != renderedGroups || windowsByGroup != renderedWindows
                 || positionChanged || displayModeChanged || languageChanged || groupVisibilityChanged
                 || namesChanged || wasStacked != stacksAppNames else {
             if presentationChanged {
@@ -577,7 +569,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             }
             return
         }
-        renderedApps = windowlessApps
         renderedGroups = groups
         renderedWindows = windowsByGroup
         let activeIconKeys = Set(windowsByGroup.values.flatMap { $0 }.map(applicationIconKey))
@@ -599,7 +590,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 || (showUngrouped && !windowsByGroup[$0.id, default: []].isEmpty)
         }
         let hadVisibleContent = hasVisibleContent
-        hasVisibleContent = !visibleGroups.isEmpty || !windowlessApps.isEmpty || showCreateGroup
+        hasVisibleContent = !visibleGroups.isEmpty || showCreateGroup
         if presenting && (hadVisibleContent != hasVisibleContent || languageChanged) {
             updateSearchLabels()
             configurePosition()
@@ -671,21 +662,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     iconRetrySchedules[iconKey] = IconRetrySchedule()
                     retryApplicationIcon(for: window, iconKey: iconKey)
                 }
-            }
-        }
-        if !windowlessApps.isEmpty {
-            let header = SidebarItemView(title: L10n.text("Apps Without Windows", language: language),
-                                         bottom: position == .bottom, style: .appHeader, onClick: nil)
-            stack.addArrangedSubview(header)
-            constrainSidebarItem(header)
-            for app in windowlessApps {
-                let icon = NSRunningApplication(processIdentifier: app.processID)?.icon
-                    ?? NSImage(systemSymbolName: "app", accessibilityDescription: app.name)
-                let row = SidebarItemView(title: app.name, icon: icon, badgeKey: app.appID,
-                                          badge: renderedBadges[app.appID], showsTitle: itemDisplayMode == .iconAndTitle,
-                                          bottom: position == .bottom, style: .app(app.processID), onClick: { [weak self] in self?.onReopen(app) })
-                stack.addArrangedSubview(row)
-                constrainSidebarItem(row)
             }
         }
         // The last row already handles drops after its midpoint. Do not reserve a dead footer.
@@ -1025,12 +1001,12 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         if active && keyboardActive { keyboardClickPending = true }
         updateHover(pointer: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
         guard !active else {
-            originalRowOrder = groupRows
+            originalRowOrder = sidebarRows
             previewDrop = nil
             return
         }
         let next = pendingUpdate ?? PendingSidebarUpdate(
-            groups: renderedGroups, windowlessApps: renderedApps, windowsByGroup: renderedWindows,
+            groups: renderedGroups, windowsByGroup: renderedWindows,
             alwaysVisible: alwaysVisible, fullscreen: fullscreen,
             enabled: enabled, showUngrouped: showUngrouped, showCreateGroup: showCreateGroup,
             verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth,
@@ -1043,7 +1019,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         originalRowOrder = nil
         renderedGroups = []
         renderedWindows = [:]
-        update(groups: next.groups, windowsByGroup: next.windowsByGroup, windowlessApps: next.windowlessApps,
+        update(groups: next.groups, windowsByGroup: next.windowsByGroup,
                alwaysVisible: next.alwaysVisible, fullscreen: next.fullscreen,
                enabled: next.enabled, showUngrouped: next.showUngrouped,
                showCreateGroup: next.showCreateGroup, verticalAlignment: next.verticalAlignment,
@@ -1055,11 +1031,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
 
     private func restorePreviewOrder() {
         guard previewDrop != nil, let originalRowOrder,
-              Set(originalRowOrder.map(ObjectIdentifier.init)) == Set(groupRows.map(ObjectIdentifier.init)) else {
+              Set(originalRowOrder.map(ObjectIdentifier.init)) == Set(sidebarRows.map(ObjectIdentifier.init)) else {
             previewDrop = nil
             return
         }
-        groupRows.forEach { stack.removeArrangedSubview($0) }
+        sidebarRows.forEach { stack.removeArrangedSubview($0) }
         insertGroupRows(originalRowOrder)
         previewDrop = nil
         stack.needsLayout = true
@@ -1099,7 +1075,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func visibleWindowIDs(in groupID: String) -> [String] {
-        let rows = groupRows
+        let rows = sidebarRows
         if !showsHeaders {
             return rows.compactMap { if case .window(let id, _) = $0.style { return id }; return nil }
         }
@@ -1150,7 +1126,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func windowDestination(at coordinate: CGFloat) -> (groupID: String, beforeWindowID: String?)? {
-        let rows = groupRows
+        let rows = sidebarRows
         var currentGroup: String? = showsHeaders ? nil : GroupStore.ungroupedID
         for (index, row) in rows.enumerated() {
             let nextID = rows.dropFirst(index + 1).first.flatMap { row -> String? in
@@ -1158,7 +1134,6 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 return nil
             }
             switch row.style {
-            case .appHeader, .app: continue
             case .group(let id):
                 currentGroup = id
                 if coordinate <= primaryMax(row.frame) { return (id, nextID) }
@@ -1174,7 +1149,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     }
 
     private func groupDestination(at coordinate: CGFloat) -> String? {
-        for row in groupRows {
+        for row in sidebarRows {
             if case .group(let id) = row.style, coordinate <= primaryMid(row.frame) { return id }
         }
         return nil
@@ -1199,12 +1174,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         }
     }
 
-    private var groupRows: [SidebarItemView] {
-        sidebarRows.filter { $0.style.belongsToGroup }
-    }
-
     private func applyPreview(_ drop: SidebarDrop) {
-        var rows = groupRows
+        var rows = sidebarRows
         switch drop {
         case let .window(id, groupID, beforeWindowID):
             guard beforeWindowID != id else { return }
@@ -1253,7 +1224,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             } ?? rows.endIndex
             rows.insert(contentsOf: block, at: insertionIndex)
         }
-        groupRows.forEach { stack.removeArrangedSubview($0) }
+        sidebarRows.forEach { stack.removeArrangedSubview($0) }
         insertGroupRows(rows)
         stack.needsLayout = true
         layoutDocumentView()
@@ -1513,12 +1484,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         guard !keyboardActive, !canBecomeKey, isVisible else { return false }
         layoutDocumentView()
         let rows = keyboardRows
-        let expected = sidebarRows.compactMap { row -> SidebarTarget? in
+        let expected = sidebarRows.map { row -> SidebarTarget in
             switch row.style {
-            case .appHeader: nil
             case let .group(id): row.showsOnlyCreateButton ? .create : .group(id)
             case let .window(id, _): .window(id)
-            case let .app(pid): .app(pid)
             }
         }
         let standalone: [SidebarTarget] = stack.arrangedSubviews.contains { $0 === createButton } ? [.create] : []
@@ -1757,21 +1726,11 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     var smokeRowOrder: [String] {
         sidebarRows.map {
             switch $0.style {
-            case .appHeader: "apps"
-            case .app(let pid): "app:\(pid)"
             case .group(let id): "g:\(id)"
             case .window(let id, _): "w:\(id)"
             }
         }
     }
-    func smokePressApplication() -> Bool {
-        guard let row = sidebarRows.first(where: {
-            if case .app = $0.style { return true }
-            return false
-        }) else { return false }
-        return row.menu == nil && row.accessibilityPerformPress()
-    }
-
     func smokeWindowIdentity(_ id: String) -> ObjectIdentifier? {
         sidebarRows.first {
             if case .window(let rowID, _) = $0.style { return rowID == id }
@@ -1891,20 +1850,10 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     enum Style {
         case group(id: String)
         case window(id: String, groupID: String)
-        case appHeader
-        case app(Int32)
-
-        var belongsToGroup: Bool {
-            switch self {
-            case .group, .window: true
-            case .appHeader, .app: false
-            }
-        }
-
         var isItem: Bool {
             switch self {
-            case .window, .app: true
-            case .group, .appHeader: false
+            case .window: true
+            case .group: false
             }
         }
     }
@@ -1992,8 +1941,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             addSubview(activityMark)
         }
         titleLabel.font = switch style {
-        case .group, .appHeader: .systemFont(ofSize: 12, weight: .semibold)
-        case .window, .app: .systemFont(ofSize: 13, weight: .regular)
+        case .group: .systemFont(ofSize: 12, weight: .semibold)
+        case .window: .systemFont(ofSize: 13, weight: .regular)
         }
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -2383,9 +2332,6 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         }
         let item = NSPasteboardItem()
         switch style {
-        case .app, .appHeader:
-            mouseDownPoint = nil
-            return
         case .group(let id): item.setString(id, forType: .openContextsGroup)
         case .window(let id, _): item.setString(id, forType: .openContextsWindow)
         }

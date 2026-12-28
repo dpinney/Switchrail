@@ -140,11 +140,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.schedulePanelRefresh(includingSwitcher: true)
         }.store(in: &cancellables)
 
-        windowService.$windowlessApps.dropFirst().sink { [weak self] _ in
-            guard self?.settings.showWindowlessApps == true else { return }
-            self?.schedulePanelRefresh()
-        }.store(in: &cancellables)
-
         windowService.$fullscreenScreenIDs.sink { [weak self] _ in
             self?.schedulePanelRefresh()
         }
@@ -237,7 +232,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     if self.session != nil { self.finishSwitcher(activating: windowID) }
                     else { self.windowService.activate(windowID) }
                 },
-                onReopen: { [weak self] in self?.windowService.reopen($0) },
                 canCloseWindow: { [weak self] id, completion in
                     self?.windowService.canClose(id, completion: completion)
                 },
@@ -357,7 +351,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.update(
                 groups: groups,
                 windowsByGroup: windows,
-                windowlessApps: !switching && settings.showWindowlessApps ? windowService.windowlessApps : [],
                 alwaysVisible: settings.sidebarMode == .always,
                 fullscreen: windowService.fullscreenScreenIDs.contains(id),
                 enabled: settings.sidebarMode != .hidden,

@@ -102,8 +102,6 @@
 "macOS didn’t confirm the change." = "macOS 未确认此更改。";
 "Open Switchrail from Applications to change this setting." = "若要更改此设置，请从“应用程序”文件夹打开 Switchrail。";
 "Could not change the login setting: %@" = "无法更改登录时自动打开设置：%@";
-"Apps Without Windows" = "无窗口应用";
-"Show apps without windows" = "显示没有窗口的应用";
 "Views" = "视图";
 "Unpin" = "取消固定";
 "Move to Group" = "移到分组";
@@ -142,6 +140,11 @@
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "请选择 Shift、回车、数字键盘回车和窗口导航键以外的按键。";
 "Save a Copy…" = "保存副本…";
 "Quit Without Saving" = "不保存并退出";
+"Navigation" = "导航";
+"Windows" = "窗口";
+"Window layout" = "窗口布局";
+"Open window or most recent window in group" = "打开窗口或组内最近使用的窗口";
+"Width of the usable area on each display." = "按每台显示器的可用宽度计算。";
 "Sidebar shortcuts" = "应用栏快捷键";
 "Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "按下 %@ 后继续按住修饰键，按 P 固定窗口、M 最小化窗口或 ? 查看帮助。";
 "Windows stay open and move to Ungrouped." = "窗口将保持打开并移至“未分组”。";
@@ -154,7 +157,6 @@
 "Jump between groups" = "在分组间跳转";
 "Reorder a window or group" = "调整窗口或分组的顺序";
 "Move a window between groups" = "将窗口移到其他分组";
-"Open window, app or most recent window in group" = "打开窗口、应用或组内最近使用的窗口";
 "Pin or unpin" = "固定或取消固定";
 "New Window" = "新建窗口";
 "Group selected window" = "为所选窗口新建分组";
@@ -164,7 +166,6 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "在「隐私与安全性 → %@」中选择 Switchrail。点击「在访达中显示」找到当前运行的副本。";
 "Allow Switchrail to control windows before using global shortcuts." = "请允许 Switchrail 控制窗口以使用全局快捷键。";
 "No windows found. Check the permission above." = "未找到窗口。请检查上面的权限。";
-"Keyboard mode" = "键盘模式";
 "Center the sidebar on screen" = "在屏幕中央显示侧边栏";
 "Sidebar zoom" = "侧边栏缩放";
 "Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "松开修饰键前按回车，可让应用栏保持打开。";

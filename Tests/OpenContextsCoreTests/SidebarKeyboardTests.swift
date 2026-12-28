@@ -21,14 +21,14 @@ final class SidebarKeyboardTests: XCTestCase {
 
     func testCursorFollowsIdentityAndHandlesDisappearingWindows() {
         var cursor = SidebarCursor()
-        cursor.refresh([.create, .window("a"), .window("b"), .app(4)], preferred: .window("b"))
+        cursor.refresh([.create, .window("a"), .window("b"), .window("c")], preferred: .window("b"))
         XCTAssertEqual(cursor.selected, .window("b"))
-        cursor.refresh([.app(4), .window("b"), .window("a")])
+        cursor.refresh([.window("c"), .window("b"), .window("a")])
         XCTAssertEqual(cursor.selected, .window("b"))
-        cursor.refresh([.app(4), .window("a")])
+        cursor.refresh([.window("c"), .window("a")])
         XCTAssertEqual(cursor.selected, .window("a"))
-        cursor.refresh([.app(4)])
-        XCTAssertEqual(cursor.selected, .app(4))
+        cursor.refresh([.window("c")])
+        XCTAssertEqual(cursor.selected, .window("c"))
         cursor.refresh([])
         cursor.step(-1)
         XCTAssertNil(cursor.selected)
@@ -36,7 +36,7 @@ final class SidebarKeyboardTests: XCTestCase {
 
     func testCursorJumpsAndWrapsAcrossHeadersIncludingEmptyGroups() {
         var cursor = SidebarCursor()
-        cursor.refresh([.create, .group("one"), .window("a"), .group("empty"), .app(4)])
+        cursor.refresh([.create, .group("one"), .window("a"), .group("empty"), .window("c")])
         XCTAssertEqual(cursor.selected, .window("a"))
         cursor.step(1, groupsOnly: true)
         XCTAssertEqual(cursor.selected, .group("empty"))
@@ -48,7 +48,7 @@ final class SidebarKeyboardTests: XCTestCase {
         cursor.step(1)
         XCTAssertEqual(cursor.selected, .create)
         cursor.step(-1)
-        XCTAssertEqual(cursor.selected, .app(4))
+        XCTAssertEqual(cursor.selected, .window("c"))
         cursor.jump(toEnd: false)
         XCTAssertEqual(cursor.selected, .create)
     }
@@ -99,7 +99,7 @@ final class SidebarKeyboardTests: XCTestCase {
     func testMissingAndBoundaryTargetsDoNotChangeLayout() throws {
         let store = try newStore()
         let before = store.revision
-        for row: SidebarTarget in [.window("missing"), .window("a"), .app(4), .create] {
+        for row: SidebarTarget in [.window("missing"), .window("a"), .create] {
             for across in [false, true] {
                 XCTAssertFalse(store.moveSidebarTarget(row, direction: -1, acrossGroups: across,
                                                       visible: [ungrouped: ["a","b","c"]]))

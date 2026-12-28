@@ -102,8 +102,6 @@
 "macOS didn’t confirm the change." = "macOS n’a pas confirmé la modification.";
 "Open Switchrail from Applications to change this setting." = "Ouvrez Switchrail depuis le dossier Applications pour modifier ce réglage.";
 "Could not change the login setting: %@" = "Impossible de modifier le réglage d’ouverture de session : %@";
-"Apps Without Windows" = "Apps sans fenêtre";
-"Show apps without windows" = "Afficher les apps sans fenêtre";
 "Views" = "Vues";
 "Unpin" = "Désépingler";
 "Move to Group" = "Déplacer vers un groupe";
@@ -142,6 +140,11 @@
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "Choisissez une touche autre que Maj, Retour, Entrée ou une touche de navigation entre les fenêtres.";
 "Save a Copy…" = "Enregistrer une copie…";
 "Quit Without Saving" = "Quitter sans enregistrer";
+"Navigation" = "Navigation";
+"Windows" = "Fenêtres";
+"Window layout" = "Disposition des fenêtres";
+"Open window or most recent window in group" = "Ouvrir la fenêtre ou la dernière fenêtre utilisée du groupe";
+"Width of the usable area on each display." = "Largeur par rapport à la zone disponible sur chaque écran.";
 "Sidebar shortcuts" = "Raccourcis de la barre latérale";
 "Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "Après %@, gardez la touche de modification enfoncée. Appuyez sur P pour épingler, M pour réduire ou ? pour l’aide.";
 "Windows stay open and move to Ungrouped." = "Les fenêtres restent ouvertes et passent dans « Sans groupe ».";
@@ -154,7 +157,6 @@
 "Jump between groups" = "Passer d’un groupe à l’autre";
 "Reorder a window or group" = "Déplacer une fenêtre ou un groupe dans la liste";
 "Move a window between groups" = "Déplacer une fenêtre dans un autre groupe";
-"Open window, app or most recent window in group" = "Ouvrir la fenêtre, l’app ou la dernière fenêtre utilisée du groupe";
 "Pin or unpin" = "Épingler ou désépingler";
 "New Window" = "Nouvelle fenêtre";
 "Group selected window" = "Créer un groupe avec la fenêtre sélectionnée";
@@ -164,7 +166,6 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "Dans Confidentialité et sécurité → %@, choisissez Switchrail. Afficher dans le Finder localise cet exemplaire.";
 "Allow Switchrail to control windows before using global shortcuts." = "Autorisez Switchrail à contrôler les fenêtres pour utiliser les raccourcis globaux.";
 "No windows found. Check the permission above." = "Aucune fenêtre détectée. Vérifiez l’autorisation ci-dessus.";
-"Keyboard mode" = "Mode clavier";
 "Center the sidebar on screen" = "Centrer la barre latérale à l’écran";
 "Sidebar zoom" = "Zoom de la barre";
 "Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Appuyez sur Retour avant de relâcher la touche de modification pour garder la barre ouverte.";

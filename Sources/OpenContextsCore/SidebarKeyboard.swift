@@ -4,7 +4,6 @@ import Foundation
 public enum SidebarTarget: Equatable {
     case window(String)
     case group(String)
-    case app(Int32)
     case create
 }
 
@@ -86,7 +85,7 @@ extension GroupStore {
             let before = next[destination, default: []].dropFirst(slot).first
             next[destination, default: []].insert(id, at: slot)
             moveWindow(id: id, to: destination, before: before, visibleOrderByGroup: next)
-        case .create, .app: return false
+        case .create: return false
         }
         return true
     }

@@ -15,7 +15,7 @@
 "Sidebar" = "Sidebar";
 "Display" = "Display";
 "Sidebar position" = "Sidebar position";
-"Sidebar layout" = "Sidebar layout";
+"Sidebar layout" = "Sidebar Layout";
 "Language" = "Language";
 "System" = "System";
 "All windows" = "All windows";
@@ -102,8 +102,6 @@
 "macOS didn’t confirm the change." = "macOS didn’t confirm the change.";
 "Open Switchrail from Applications to change this setting." = "Open Switchrail from Applications to change this setting.";
 "Could not change the login setting: %@" = "Could not change the login setting: %@";
-"Apps Without Windows" = "Apps Without Windows";
-"Show apps without windows" = "Show apps without windows";
 "Views" = "Views";
 "Unpin" = "Unpin";
 "Move to Group" = "Move to Group";
@@ -142,7 +140,12 @@
 "Choose a key other than Shift, Return, Enter or a window navigation key." = "Choose a key other than Shift, Return, Enter or a window navigation key.";
 "Save a Copy…" = "Save a Copy…";
 "Quit Without Saving" = "Quit Without Saving";
-"Sidebar shortcuts" = "Sidebar shortcuts";
+"Navigation" = "Navigation";
+"Windows" = "Windows";
+"Window layout" = "Window layout";
+"Open window or most recent window in group" = "Open window or most recent window in group";
+"Width of the usable area on each display." = "Width of the usable area on each display.";
+"Sidebar shortcuts" = "Sidebar Shortcuts";
 "Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help." = "Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help.";
 "Windows stay open and move to Ungrouped." = "Windows stay open and move to Ungrouped.";
 "Show Window Switcher" = "Show Window Switcher";
@@ -154,7 +157,6 @@
 "Jump between groups" = "Jump between groups";
 "Reorder a window or group" = "Reorder a window or group";
 "Move a window between groups" = "Move a window between groups";
-"Open window, app or most recent window in group" = "Open window, app or most recent window in group";
 "Pin or unpin" = "Pin or unpin";
 "New Window" = "New Window";
 "Group selected window" = "Group selected window";
@@ -164,12 +166,11 @@
 "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy." = "In Privacy & Security → %@, select Switchrail. Show in Finder locates this copy.";
 "Allow Switchrail to control windows before using global shortcuts." = "Allow Switchrail to control windows before using global shortcuts.";
 "No windows found. Check the permission above." = "No windows found. Check the permission above.";
-"Keyboard mode" = "Keyboard mode";
 "Center the sidebar on screen" = "Center the sidebar on screen";
-"Sidebar zoom" = "Sidebar zoom";
+"Sidebar zoom" = "Zoom";
 "Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands." = "Press Return before releasing the modifier to keep the sidebar open.";
 "At the edge" = "At the edge";
-"Quick switch" = "Quick switch";
+"Quick switch" = "Quick Switch";
 "S  Search   ·   ?  Commands   ·   ↩  Keep open" = "S Search · ? Help · ↩ Keep open";
 "S  Search   ·   ?  Commands" = "S Search · ? Help";
 "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching." = "The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.";
