@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          fetch-depth: 4
+          fetch-depth: 10
           persist-credentials: false
       - name: Render the same window fixtures on the original 1.0.1 layout
         run: |
