@@ -35,19 +35,15 @@ struct SettingsView: View {
     @ObservedObject var shortcuts: ShortcutController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @State private var page: SettingsPage = .general
+    @FocusState private var focusedPage: SettingsPage?
+    @State private var hoveredPage: SettingsPage?
     private static let size = NSSize(width: 884, height: 600)
 
     private var language: AppLanguage { settings.language }
 
     var body: some View {
         HStack(spacing: 0) {
-            List(selection: $page) {
-                ForEach(SettingsPage.allCases) { destination in
-                    navigationItem(destination)
-                }
-            }
-            .listStyle(.sidebar)
-            .frame(width: 214)
+            navigation
             Divider()
             VStack(spacing: 0) {
                 groupFileWarning
@@ -85,13 +81,62 @@ struct SettingsView: View {
         }
     }
 
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                if let icon = UpdateSettings.icon {
+                    Image(nsImage: icon).resizable().frame(width: 44, height: 44).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "Switchrail").font(.system(size: 16, weight: .semibold))
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text(L10n.format("Version %@", version, language: language))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.leading, 4).padding(.bottom, 16)
+            ForEach(SettingsPage.allCases) { destination in
+                if destination == .updates { Divider().padding(.vertical, 7) }
+                navigationItem(destination)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 22)
+        .frame(width: 214)
+        .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
+    }
+
     private func navigationItem(_ destination: SettingsPage) -> some View {
-        Label(L10n.text(destination.rawValue, language: language), systemImage: destination.symbol)
-            .font(.system(size: 13, weight: page == destination ? .semibold : .regular))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 6)
-            .tag(destination)
+        let selected = page == destination
+        return Button {
+            page = destination
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: destination.symbol).frame(width: 20).accessibilityHidden(true)
+                Text(L10n.text(destination.rawValue, language: language))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 13, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color(nsColor: appAccentColor) : Color.primary.opacity(hoveredPage == destination ? 0.06 : 0),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onHover { inside in hoveredPage = inside ? destination : nil }
+        .focused($focusedPage, equals: destination)
+        .onMoveCommand { direction in
+            let pages = SettingsPage.allCases
+            guard direction == .up || direction == .down, let index = pages.firstIndex(of: destination) else { return }
+            let next = index + (direction == .up ? -1 : 1)
+            guard pages.indices.contains(next) else { return }
+            focusedPage = pages[next]
+            page = pages[next]
+        }
     }
 
     private func settingsRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -388,7 +433,7 @@ struct SettingsView: View {
             Text(L10n.text("Saved order", language: language)).tag(true)
         }
         .labelsHidden()
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help(L10n.text("The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.", language: language))
     }
 
@@ -409,7 +454,7 @@ struct SettingsView: View {
             }
         }
         .labelsHidden()
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
     }
 
@@ -507,7 +552,7 @@ struct SettingsView: View {
                     .frame(width: 86, height: 54)
                     .overlay(alignment: edge) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(selected ? Color.accentColor : Color.secondary)
+                            .fill(selected ? Color(nsColor: appAccentColor) : Color.secondary)
                             .frame(width: position == .bottom ? 76 : 18, height: position == .bottom ? 12 : 44)
                             .padding(5)
                     }
@@ -516,9 +561,9 @@ struct SettingsView: View {
             }
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
-            .background(Color.accentColor.opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .background(Color(nsColor: appAccentColor).opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.24), lineWidth: selected ? 2 : 1))
+                .stroke(selected ? Color(nsColor: appAccentColor) : Color.secondary.opacity(0.24), lineWidth: selected ? 2 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -760,7 +805,7 @@ struct SettingsView: View {
 
 @MainActor
 private struct UpdateSettings: View {
-    private static let icon = Bundle.main.url(forResource: "Switchrail", withExtension: "icns")
+    static let icon = Bundle.main.url(forResource: "Switchrail", withExtension: "icns")
         .flatMap { NSImage(contentsOf: $0) }
     private let language: AppLanguage
     @ObservedObject private var updater = SwitchrailUpdater.shared
