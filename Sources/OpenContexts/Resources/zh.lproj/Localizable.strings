@@ -125,6 +125,7 @@
 "The current desktop comes first. Windows on other desktops are grouped by desktop." = "当前桌面排在最前，其他窗口按桌面分组。";
 "Previews" = "预览";
 "Sidebar previews" = "应用栏预览";
+"Switcher width" = "切换器宽度";
 "Switcher previews" = "切换器预览";
 "Snapshot" = "快照";
 "Live" = "实时";

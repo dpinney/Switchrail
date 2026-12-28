@@ -735,6 +735,22 @@ enum PanelSmokeCheck {
                 }
             }
         }
+        for position in SidebarPosition.allCases {
+            for mode in WindowPreviewMode.allCases {
+                for percent in [CGFloat(20), 65] {
+                    sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(4))],
+                                   alwaysVisible: true, fullscreen: false, showCreateGroup: false,
+                                   switcherWidthPercent: percent, position: position, previewMode: mode, showsAppNames: true)
+                    sidebar.setKeyboardPresentation(centered: true, scale: 1.5, query: "Window", matches: 4)
+                    sidebar.setSwitching(true)
+                    sidebar.setKeyboardSelection(.window(windows[3].id))
+                    guard sidebar.smokeSwitcherWidthIs(percent), sidebar.smokeSwitcherSelectionFits(mode) else {
+                        return fail("switcher width or selection failed: \(position) \(mode) \(percent) \(sidebar.smokeLayoutDescription)")
+                    }
+                }
+                sidebar.setSwitching(false)
+            }
+        }
         defer { sidebar.close() }
         if let path = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"], !path.isEmpty {
             guard path.hasPrefix("/") else { return fail("SWITCHRAIL_SIDEBAR_PROOFS must be an absolute path") }
@@ -760,6 +776,27 @@ enum PanelSmokeCheck {
                     groups[1].id: [window("Safari", "Safari", "Grid flexibility"), window("Notes", "Notes", "Field notes"),
                                    window("Preview", "Preview", "Load forecast.pdf")],
                     groups[2].id: [window("Terminal", "Terminal", "Switchrail — zsh"), window("TextEdit", "TextEdit", "Release notes")]]
+        let titles = [groups[0].id: [
+            window("finder", "Finder", "Research interviews and transcripts"),
+            window("Safari", "Safari", "Field guide to the birds of North America"),
+            window("Notes", "Notes", "Field notes — December shoreline survey"),
+            window("Preview", "Preview", "Shoreline survey — annotated maps.pdf")
+        ]]
+        let colors = [NSColor.systemBlue, .systemTeal, .systemOrange, .systemGreen]
+        panel.appearance = NSAppearance(named: .aqua)
+        for percent in [CGFloat(20), 35, 60] {
+            for mode in WindowPreviewMode.allCases {
+                panel.update(groups: [groups[0]], windowsByGroup: titles, alwaysVisible: true, fullscreen: false,
+                             showCreateGroup: false, switcherWidthPercent: percent, position: .right,
+                             language: .en, previewMode: mode, showsAppNames: true, showsHeaders: false)
+                panel.setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: 4, showCommandsHint: true)
+                panel.setSwitching(true)
+                panel.setKeyboardSelection(.window("Notes"))
+                if mode != .off { panel.smokeSetPreviews(colors.map(samplePreview)) }
+                try exportView(view, to: directory, name: "width-\(Int(percent))-\(mode.rawValue)")
+                panel.setSwitching(false)
+            }
+        }
         panel.updateBadges(["com.apple.mail": "3"])
         panel.updateFocusedWindow("Safari")
         for (style, name) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {

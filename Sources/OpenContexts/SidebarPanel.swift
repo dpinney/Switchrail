@@ -10,6 +10,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     typealias GroupMove = (_ id: String, _ beforeGroupID: String?) -> Void
 
     private var sidebarWidth = CGFloat(AppSettings.defaultSidebarWidth)
+    private var switcherWidthPercent: CGFloat?
     private let edgeWidth: CGFloat = 8
     private let rootView = NSView()
     private let canvas = NSView()
@@ -67,7 +68,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private var previewMode: WindowPreviewMode = .off
     private var showsAppNames = false
     private var stacksAppNames: Bool {
-        showsAppNames && (position == .bottom || previewMode != .off || sidebarWidth < 160)
+        showsAppNames && (position == .bottom || previewMode != .off || (switcherWidthPercent == nil && sidebarWidth < 160))
     }
     private var showsHeaders = true
     private var pins: Set<String> = []
@@ -129,6 +130,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let showCreateGroup: Bool
         let verticalAlignment: SidebarVerticalAlignment
         let sidebarWidth: CGFloat
+        let switcherWidthPercent: CGFloat?
         let position: SidebarPosition
         let itemDisplayMode: SidebarItemDisplayMode
         let language: AppLanguage
@@ -321,7 +323,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     private func updateHeaderLayout() {
         commandsHint.isHidden = true
         if isSwitching, keyboardPresentation.showCommandsHint, !searching, !showingEmptyState {
-            let width = position == .bottom ? naturalContentWidth : columnWidth
+            let width = position == .bottom ? (switcherWidth ?? naturalContentWidth) : columnWidth
             let available = min(width, displayArea.width / keyboardZoom) - 16
             for hint in [L10n.text("S  Search   ·   ?  Commands   ·   ↩  Keep open", language: language),
                          L10n.text("S  Search   ·   ?  Commands", language: language)] {
@@ -501,13 +503,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                 showUngrouped: Bool = true, showCreateGroup: Bool = true,
                 verticalAlignment: SidebarVerticalAlignment = .center,
                 sidebarWidth: CGFloat = CGFloat(AppSettings.defaultSidebarWidth),
+                switcherWidthPercent: CGFloat? = nil,
                 position: SidebarPosition = .right,
                 itemDisplayMode: SidebarItemDisplayMode = .iconAndTitle,
                 language: AppLanguage = .system, previewMode: WindowPreviewMode = .off,
                 showsAppNames: Bool = false, showsHeaders: Bool = true, pins: Set<String> = []) {
         let presentationChanged = self.alwaysVisible != alwaysVisible || self.fullscreen != fullscreen
             || self.enabled != enabled || self.verticalAlignment != verticalAlignment
-            || self.sidebarWidth != sidebarWidth
+            || self.sidebarWidth != sidebarWidth || self.switcherWidthPercent != switcherWidthPercent
         if self.enabled != enabled {
             hoverState = SidebarHoverState()
             if presenting { hoverState.setShortcutExpanded(true) }
@@ -528,7 +531,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                                  enabled: enabled, showUngrouped: showUngrouped,
                                                  showCreateGroup: showCreateGroup,
                                                  verticalAlignment: verticalAlignment,
-                                                 sidebarWidth: sidebarWidth,
+                                                 sidebarWidth: sidebarWidth, switcherWidthPercent: switcherWidthPercent,
                                                  position: position, itemDisplayMode: itemDisplayMode,
                                                  language: language, previewMode: previewMode,
                                                  showsAppNames: showsAppNames, showsHeaders: showsHeaders, pins: pins)
@@ -539,8 +542,10 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let namesChanged = self.showsAppNames != showsAppNames
         self.showsAppNames = showsAppNames
         self.position = position
-        let widthChanged = self.sidebarWidth != sidebarWidth
+        let widthChanged = self.sidebarWidth != sidebarWidth || self.switcherWidthPercent != switcherWidthPercent
+        let compactPreviewsChanged = (self.switcherWidthPercent == nil) != (switcherWidthPercent == nil)
         self.sidebarWidth = sidebarWidth
+        self.switcherWidthPercent = switcherWidthPercent
         self.verticalAlignment = verticalAlignment
         let groupVisibilityChanged = self.showUngrouped != showUngrouped
             || self.showCreateGroup != showCreateGroup || self.showsHeaders != showsHeaders || self.pins != pins
@@ -552,6 +557,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         self.language = language
         let positionChanged = renderedPosition != position
         let displayModeChanged = renderedItemDisplayMode != itemDisplayMode || self.previewMode != previewMode
+            || (previewMode != .off && compactPreviewsChanged)
         if self.previewMode != previewMode { WindowPreviewView.endReveal(in: self) }
         self.previewMode = previewMode
         let languageChanged = renderedLanguage != language
@@ -648,7 +654,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                     showsTitle: itemDisplayMode == .iconAndTitle,
                     bottom: position == .bottom, appName: titles.app,
                     showsAppName: showsAppNames, stacksAppName: stacksAppNames,
-                    previewWindow: window, previewMode: previewMode, pinned: pins.contains(window.id),
+                    previewWindow: window, previewMode: previewMode, compactPreview: switcherWidthPercent != nil,
+                    pinned: pins.contains(window.id),
                     style: .window(id: window.id, groupID: group.id),
                     onClick: { [weak self] in self?.onActivate(window.id) },
                     onDraggingChanged: { [weak self] in self?.sourceDraggingChanged($0) }
@@ -916,8 +923,16 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                                           height: screen.height - safe.top - safe.bottom))
     }
 
+    // The slider sets a fraction of each display. Zoom changes the contents,
+    // keeping enough room for the search field even on a narrow screen.
+    private var switcherWidth: CGFloat? {
+        guard presenting, let percent = switcherWidthPercent else { return nil }
+        let available = displayArea.width
+        return min(available, max(224 * keyboardZoom, (available * percent / 100).rounded())) / keyboardZoom
+    }
+
     private var columnWidth: CGFloat {
-        max(searchWidth, itemDisplayMode == .icon ? 44 : sidebarWidth)
+        switcherWidth ?? max(searchWidth, itemDisplayMode == .icon ? 44 : sidebarWidth)
     }
 
     private func sidebarFrames() -> (edge: NSRect, expanded: NSRect) {
@@ -929,7 +944,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         case .center: area.midY - height / 2
         case .bottom: area.minY
         }
-        let logicalWidth = position == .bottom ? max(searchWidth, naturalContentWidth) : columnWidth
+        let logicalWidth = position == .bottom ? (switcherWidth ?? max(searchWidth, naturalContentWidth)) : columnWidth
         let width = min(area.width, logicalWidth * keyboardZoom)
         let centerX = area.midX - width / 2
         switch position {
@@ -1018,7 +1033,8 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
             groups: renderedGroups, windowlessApps: renderedApps, windowsByGroup: renderedWindows,
             alwaysVisible: alwaysVisible, fullscreen: fullscreen,
             enabled: enabled, showUngrouped: showUngrouped, showCreateGroup: showCreateGroup,
-            verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth, position: position,
+            verticalAlignment: verticalAlignment, sidebarWidth: sidebarWidth,
+            switcherWidthPercent: switcherWidthPercent, position: position,
             itemDisplayMode: itemDisplayMode, language: language, previewMode: previewMode,
             showsAppNames: showsAppNames, showsHeaders: showsHeaders, pins: pins
         )
@@ -1031,7 +1047,7 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
                alwaysVisible: next.alwaysVisible, fullscreen: next.fullscreen,
                enabled: next.enabled, showUngrouped: next.showUngrouped,
                showCreateGroup: next.showCreateGroup, verticalAlignment: next.verticalAlignment,
-               sidebarWidth: next.sidebarWidth,
+               sidebarWidth: next.sidebarWidth, switcherWidthPercent: next.switcherWidthPercent,
                position: next.position, itemDisplayMode: next.itemDisplayMode,
                language: next.language, previewMode: next.previewMode,
                showsAppNames: next.showsAppNames, showsHeaders: next.showsHeaders, pins: next.pins)
@@ -1323,13 +1339,14 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         let area = displayArea
         let items = sidebarRows.filter { $0.style.isItem }
         let headers = stack.arrangedSubviews.filter { ($0 as? SidebarItemView)?.style.isItem != true }
-        let layout = BottomBarLayout(available: area.width / keyboardZoom,
+        let layout = BottomBarLayout(available: switcherWidth ?? area.width / keyboardZoom,
                                      preferredWidths: items.map(\.preferredWidth),
                                      headerWidths: headers.map { view in
                                          guard let row = view as? SidebarItemView else { return 44 }
                                          return itemDisplayMode == .icon ? 44 : row.preferredWidth
                                      },
                                      showsTitles: itemDisplayMode == .iconAndTitle,
+                                     scrollTitles: switcherWidth != nil,
                                      inlineCreateHeader: headers.firstIndex { ($0 as? SidebarItemView)?.hasInlineCreate == true })
         bottomItemWidthConstraints = zip(headers, layout.headerWidths).map { view, width in
             (view as? SidebarItemView)?.setCompactHeader(width <= 44)
@@ -1398,6 +1415,22 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
     var smokeRowsAreCompact: Bool {
         let rows = sidebarRows
         return !rows.isEmpty && rows.allSatisfy(\.smokeHeightIsValid)
+    }
+
+    func smokeSwitcherSelectionFits(_ mode: WindowPreviewMode) -> Bool {
+        guard let row = windowRows.last, keyboardView === row, row.smokeShowsAppName,
+              rootView.bounds.insetBy(dx: -2, dy: -2).contains(row.convert(row.bounds, to: rootView)) else { return false }
+        guard mode != .off else { return row.preview == nil }
+        guard let preview = row.preview else { return false }
+        return abs(preview.bounds.width - 44) < 1 && abs(preview.bounds.height - 28) < 1
+    }
+
+    func smokeSwitcherWidthIs(_ percent: CGFloat) -> Bool {
+        let area = displayArea
+        let expected = min(area.width, max(224 * keyboardZoom, (area.width * percent / 100).rounded()))
+        return isSwitching && isVisible && abs(frame.width - expected) <= 1
+            && area.insetBy(dx: -1, dy: -1).contains(frame)
+            && windowRows.allSatisfy { $0.smokeShowsTitle }
     }
 
     func smokeKeyboardPresentationIsValid() -> Bool {
@@ -1886,7 +1919,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
     private let bottom: Bool
     private(set) weak var preview: WindowPreviewView?
     private var bottomPreviewWidth: NSLayoutConstraint?
-    private static let titledBottomPreviewWidth: CGFloat = 48
+    private let titledBottomPreviewWidth: CGFloat
     private let highlight = NSView()
     private let activityMark = NSView()
     private(set) var isKeyboardTarget = false
@@ -1916,11 +1949,13 @@ private final class SidebarItemView: NSView, NSDraggingSource {
          badgeKey: String? = nil, badge: String? = nil,
          showsTitle: Bool = true, bottom: Bool = false, appName: String? = nil,
          showsAppName: Bool = false, stacksAppName: Bool = false,
-         previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off, pinned: Bool = false,
+         previewWindow: WindowInfo? = nil, previewMode: WindowPreviewMode = .off, compactPreview: Bool = false, pinned: Bool = false,
          style: Style, onClick: (() -> Void)?,
          onDraggingChanged: @escaping (Bool) -> Void = { _ in }) {
         let hasPreview = previewMode != .off && previewWindow != nil
+        titledBottomPreviewWidth = compactPreview ? 44 : 48
         if bottom { rowHeight = 44 }
+        else if hasPreview && compactPreview { rowHeight = stacksAppName ? 40 : 36 }
         else if hasPreview { rowHeight = showsTitle ? 50 : 36 }
         else if showsTitle && stacksAppName { rowHeight = 40 }
         else { rowHeight = style.isItem ? 25 : 32 }
@@ -2018,7 +2053,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
                 let thumbnail = WindowPreviewView(window: previewWindow, mode: previewMode, fallback: icon)
                 imageView = thumbnail
                 preview = thumbnail
-                let width = thumbnail.widthAnchor.constraint(equalToConstant: showsTitle ? 64 : 34)
+                let width = thumbnail.widthAnchor.constraint(equalToConstant: compactPreview ? 44 : (showsTitle ? 64 : 34))
                 if bottom {
                     bottomPreviewWidth = width
                 } else if showsTitle {
@@ -2026,7 +2061,8 @@ private final class SidebarItemView: NSView, NSDraggingSource {
                     width.priority = .defaultHigh
                     constraints.append(thumbnail.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.4))
                 }
-                constraints += [width, thumbnail.heightAnchor.constraint(equalToConstant: bottom ? 32 : (showsTitle ? 38 : 26))]
+                let height: CGFloat = compactPreview ? 28 : (bottom ? 32 : (showsTitle ? 38 : 26))
+                constraints += [width, thumbnail.heightAnchor.constraint(equalToConstant: height)]
             } else {
                 let appIcon = NSImageView(image: icon)
                 imageView = appIcon
@@ -2125,7 +2161,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
             let size = (fullTitle as NSString).size(withAttributes: [.font: font]).width
             return size + (hasInlineCreate ? 57 : 18)
         }
-        let imageWidth = preview == nil ? 24 : Self.titledBottomPreviewWidth
+        let imageWidth = preview == nil ? 24 : titledBottomPreviewWidth
         // A highlighted title uses medium weight. Reserve that width up front
         // so stepping through the same windows cannot truncate or resize a tile.
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
@@ -2149,7 +2185,7 @@ private final class SidebarItemView: NSView, NSDraggingSource {
         titleTrailing?.isActive = show
         appLabel?.isHidden = !show
         // Compact bottom tiles can shrink to 36 pt. Reserve 3 pt for the badge on either side.
-        bottomPreviewWidth?.constant = show ? Self.titledBottomPreviewWidth : 30
+        bottomPreviewWidth?.constant = show ? titledBottomPreviewWidth : 30
         if show {
             iconCenter?.isActive = false
             iconLeading?.isActive = true

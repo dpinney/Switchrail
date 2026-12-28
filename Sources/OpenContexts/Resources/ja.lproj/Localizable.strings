@@ -125,6 +125,7 @@
 "The current desktop comes first. Windows on other desktops are grouped by desktop." = "現在のデスクトップを先頭に表示し、ほかのウインドウはデスクトップ別にまとめます。";
 "Previews" = "プレビュー";
 "Sidebar previews" = "サイドバーのプレビュー";
+"Switcher width" = "ウインドウ切替の幅";
 "Switcher previews" = "ウインドウ切替のプレビュー";
 "Snapshot" = "スナップショット";
 "Live" = "ライブ";

@@ -89,6 +89,8 @@ enum SidebarItemDisplayMode: String, CaseIterable, Identifiable {
 
 @MainActor
 final class AppSettings: ObservableObject {
+    nonisolated static let defaultSwitcherWidthPercent = 35.0
+    nonisolated static let switcherWidthRange = 20.0...80.0
     nonisolated static let defaultSidebarWidth = 188.0
     nonisolated static let sidebarWidthRange = 94.0...376.0
 
@@ -99,6 +101,7 @@ final class AppSettings: ObservableObject {
     @Published private(set) var sidebarPosition: SidebarPosition
     @Published private(set) var sidebarItemDisplayMode: SidebarItemDisplayMode
     @Published private(set) var sidebarVerticalAlignment: SidebarVerticalAlignment
+    @Published private(set) var switcherWidthPercent: Double
     @Published private(set) var sidebarWidth: Double
     @Published private(set) var sidebarPreviewMode: WindowPreviewMode
     @Published private(set) var switcherPreviewMode: WindowPreviewMode
@@ -213,6 +216,8 @@ final class AppSettings: ObservableObject {
         showWindowlessApps = defaults.object(forKey: "showWindowlessApps") as? Bool ?? true
         showUngrouped = defaults.object(forKey: "showUngrouped") as? Bool ?? true
         showCreateGroup = defaults.object(forKey: "showCreateGroup") as? Bool ?? true
+        let percent = defaults.object(forKey: "switcherWidthPercent") as? Double ?? Self.defaultSwitcherWidthPercent
+        switcherWidthPercent = Self.clampedSwitcherWidth(percent)
         let savedWidth = defaults.object(forKey: "sidebarWidth") as? Double ?? Self.defaultSidebarWidth
         sidebarWidth = savedWidth.isFinite
             ? min(max(savedWidth, Self.sidebarWidthRange.lowerBound), Self.sidebarWidthRange.upperBound)
@@ -317,6 +322,17 @@ final class AppSettings: ObservableObject {
         defaults.set(show, forKey: "showUngrouped")
     }
 
+    private static func clampedSwitcherWidth(_ percent: Double) -> Double {
+        guard percent.isFinite else { return defaultSwitcherWidthPercent }
+        return min(max(percent.rounded(), switcherWidthRange.lowerBound), switcherWidthRange.upperBound)
+    }
+
+    func setSwitcherWidthPercent(_ percent: Double) {
+        guard percent.isFinite else { return }
+        switcherWidthPercent = Self.clampedSwitcherWidth(percent)
+        defaults.set(switcherWidthPercent, forKey: "switcherWidthPercent")
+    }
+
     func setSidebarWidth(_ width: Double) {
         guard width.isFinite else { return }
         sidebarWidth = min(max(width, Self.sidebarWidthRange.lowerBound), Self.sidebarWidthRange.upperBound)
@@ -417,6 +433,15 @@ final class AppSettings: ObservableObject {
         defer { defaults.removePersistentDomain(forName: suite) }
         let keyboard = AppSettings(defaults: defaults)
         guard keyboard.centerKeyboardSidebar, keyboard.keyboardScale == 1.25 else { return false }
+        guard keyboard.switcherWidthPercent == Self.defaultSwitcherWidthPercent else { return false }
+        for (input, expected) in [(1.0, 20.0), (51.7, 52.0), (150.0, 80.0), (Double.nan, 80.0)] {
+            keyboard.setSwitcherWidthPercent(input)
+            let saved = AppSettings(defaults: defaults)
+            guard saved.switcherWidthPercent == expected, saved.sidebarWidth == Self.defaultSidebarWidth else { return false }
+        }
+        defaults.set(Double.infinity, forKey: "switcherWidthPercent")
+        guard AppSettings(defaults: defaults).switcherWidthPercent == Self.defaultSwitcherWidthPercent else { return false }
+        keyboard.setSwitcherWidthPercent(Self.defaultSwitcherWidthPercent)
         keyboard.setCenterKeyboardSidebar(false)
         keyboard.setKeyboardScale(1.5)
         keyboard.setKeyboardScale(.nan)

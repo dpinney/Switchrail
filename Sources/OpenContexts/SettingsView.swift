@@ -428,6 +428,24 @@ struct SettingsView: View {
             Divider()
             viewSettings
             Divider()
+            settingsRow("Switcher width") {
+                HStack(spacing: 12) {
+                    SidebarWidthSlider(
+                        value: Binding(get: { settings.switcherWidthPercent }, set: settings.setSwitcherWidthPercent),
+                        language: language, range: AppSettings.switcherWidthRange, label: "Switcher width"
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                    Text(verbatim: "\(Int(settings.switcherWidthPercent))%").monospacedDigit()
+                    Button {
+                        settings.setSwitcherWidthPercent(AppSettings.defaultSwitcherWidthPercent)
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .help(L10n.text("Restore defaults", language: language))
+                    .accessibilityLabel(L10n.text("Restore defaults", language: language) + " · " + L10n.text("Switcher width", language: language))
+                }
+            }
             settingsRow("Keyboard mode") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
@@ -646,12 +664,18 @@ struct SettingsView: View {
                 host.frame = NSRect(x: 0, y: 0, width: 840, height: 600)
                 host.layoutSubtreeIfNeeded()
                 let controls = sliders(in: host)
-                let showsWidth = page == .sidebar && position != .bottom
-                guard controls.count == (showsWidth ? 1 : 0) else { return false }
-                if let slider = controls.first {
-                    guard slider.doubleValue == AppSettings.defaultSidebarWidth,
-                          slider.frame.width > 100 else { return false }
+                guard page == .sidebar else {
+                    if !controls.isEmpty { return false }
+                    continue
                 }
+                func hasSlider(_ range: ClosedRange<Double>, _ value: Double) -> Bool {
+                    controls.contains { $0.minValue == range.lowerBound && $0.maxValue == range.upperBound
+                        && $0.doubleValue == value && $0.frame.width > 100 }
+                }
+                guard controls.count == (position == .bottom ? 1 : 2),
+                      hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent),
+                      position == .bottom || hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth)
+                else { return false }
             }
         }
         return true
@@ -768,6 +792,8 @@ private struct ScreenRecordingAccess: View {
 struct SidebarWidthSlider: NSViewRepresentable {
     @Binding var value: Double
     var language: AppLanguage
+    var range = AppSettings.sidebarWidthRange
+    var label = "Sidebar width"
 
     func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
 
@@ -776,13 +802,13 @@ struct SidebarWidthSlider: NSViewRepresentable {
     private func makeControl(coordinator: Coordinator) -> NSSlider {
         let slider = NSSlider(frame: .zero)
         slider.cell = WidthSliderCell()
-        slider.minValue = AppSettings.sidebarWidthRange.lowerBound
-        slider.maxValue = AppSettings.sidebarWidthRange.upperBound
+        slider.minValue = range.lowerBound
+        slider.maxValue = range.upperBound
         slider.doubleValue = value
         slider.isContinuous = true
         slider.target = coordinator
         slider.action = #selector(Coordinator.changed(_:))
-        slider.setAccessibilityLabel(L10n.text("Sidebar width", language: language))
+        slider.setAccessibilityLabel(L10n.text(label, language: language))
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return slider
     }
@@ -791,7 +817,7 @@ struct SidebarWidthSlider: NSViewRepresentable {
         context.coordinator.value = $value
         slider.doubleValue = value
         slider.isEnabled = context.environment.isEnabled
-        slider.setAccessibilityLabel(L10n.text("Sidebar width", language: language))
+        slider.setAccessibilityLabel(L10n.text(label, language: language))
     }
 
     final class Coordinator: NSObject {

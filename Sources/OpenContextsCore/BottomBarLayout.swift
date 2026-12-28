@@ -8,7 +8,7 @@ public struct BottomBarLayout {
     public let totalWidth: CGFloat
 
     public init(available: CGFloat, preferredWidths: [CGFloat], headerWidths: [CGFloat],
-                showsTitles: Bool, inlineCreateHeader: Int? = nil) {
+                showsTitles: Bool, scrollTitles: Bool = false, inlineCreateHeader: Int? = nil) {
         let capacity = available.rounded(.down)
         let count = CGFloat(preferredWidths.count)
         let minimumTitle: CGFloat = 100
@@ -26,6 +26,16 @@ public struct BottomBarLayout {
         self.headerWidths = headers
 
         let fixed = headers.reduce(0, +)
+        if scrollTitles && showsTitles {
+            // Keyboard selection scrolls into view. Keep the title even when the
+            // other windows cannot fit beside it, and fit each tile in the viewport.
+            self.showsTitles = true
+            let limit = max(icon, min(480, capacity))
+            let tiles = preferredWidths.map { min(limit, max(minimumTitle, $0.rounded(.up))) }
+            self.itemWidths = tiles
+            self.totalWidth = tiles.reduce(fixed, +)
+            return
+        }
         var remaining = capacity - fixed
         self.showsTitles = showsTitles && remaining >= count * minimumTitle
         var widths = preferredWidths.map { min(240, max(minimumTitle, $0.rounded(.up))) }

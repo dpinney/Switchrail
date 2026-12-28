@@ -125,6 +125,7 @@
 "The current desktop comes first. Windows on other desktops are grouped by desktop." = "El escritorio actual aparece primero. Las demás ventanas se agrupan por escritorio.";
 "Previews" = "Vistas previas";
 "Sidebar previews" = "Vistas previas en la barra lateral";
+"Switcher width" = "Ancho del selector";
 "Switcher previews" = "Vistas previas en el selector";
 "Snapshot" = "Instantánea";
 "Live" = "En vivo";
