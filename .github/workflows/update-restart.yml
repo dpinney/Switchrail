@@ -1,22 +1,60 @@
-name: Test Switchrail restart
-
-on:
-  # Also runs automatically as a release gate in mac-checks.yml.
-  workflow_dispatch:
-
+name: Check switcher sizing in AppKit
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  restart:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  widths:
+    runs-on: macos-15
+    timeout-minutes: 14
+    env:
+      SIGNING_MODE: adhoc
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          fetch-depth: 4
           persist-credentials: false
-      - name: Build the disposable fixture and test the restart
+      - name: Render the same window fixtures on the original 1.0.1 layout
         run: |
-          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-update-restart.sh
+          git restore --source=a935f7e -- Sources Tests
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          path = Path("Sources/OpenContexts/PanelSmokeCheck.swift")
+          proof = subprocess.check_output(["git","show","HEAD:"+str(path)],text=True)
+          body = proof[proof.index("        let titles = [groups"):proof.index("        panel.updateBadges")]
+          body = body.replace("for percent in [CGFloat(20), 35, 60]", "for percent in [CGFloat(0)]").replace("switcherWidthPercent: percent, ", "")
+          old = path.read_text()
+          old = old[:old.index("        panel.updateBadges")] + body + "    }\n\n" + old[old.index("    private static func samplePreview"):]
+          old = old.replace("        sidebar.smokeStopHoverPolling()", '''        sidebar.smokeStopHoverPolling()
+                  if let path = ProcessInfo.processInfo.environment["BASELINE"] {
+                      do { try renderProofs(sidebar, in: URL(fileURLWithPath: path, isDirectory: true)) }
+                      catch { return fail("could not render original layout") }
+                      return true
+                  }''',1)
+          path.write_text(old)
+          PY
+          bash scripts/build-app.sh debug
+          BASELINE="$RUNNER_TEMP/proofs" dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - name: Build and launch the candidate
+        if: always()
+        run: |
+          git restore --source=HEAD -- Sources Tests
+          git diff --exit-code 9aa6cd3 -- Sources Tests assets
+          bash scripts/build-app.sh debug
+          codesign --verify --strict --deep dist/Switchrail.app
+          cmp assets/AppIcon.icns dist/Switchrail.app/Contents/Resources/Switchrail.icns
+          dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
+      - name: Exercise Command-Tab and export candidate views
+        if: always()
+        run: |
+          SWITCHRAIL_SIDEBAR_PROOFS="$RUNNER_TEMP/proofs" dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: width-proofs
+          path: ${{ runner.temp }}/proofs/width-*.png
+          retention-days: 3
+          if-no-files-found: error
+      - name: Run core tests
+        if: always()
+        run: swift test
