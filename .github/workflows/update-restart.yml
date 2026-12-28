@@ -1,22 +1,24 @@
-name: Test Switchrail restart
-
-on:
-  # Also runs automatically as a release gate in mac-checks.yml.
-  workflow_dispatch:
-
+name: Inspect Switchrail Settings before release
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  restart:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  settings:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Build the disposable fixture and test the restart
+      - name: Launch the packaged app and check the settings navigation
         run: |
           SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-update-restart.sh
+          dist/Switchrail.app/Contents/MacOS/Switchrail --self-check
+          SWITCHRAIL_SIDEBAR_PROOFS="$RUNNER_TEMP/proofs" dist/Switchrail.app/Contents/MacOS/Switchrail --ui-self-check
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: settings
+          path: ${{ runner.temp }}/proofs/settings-*.png
+          retention-days: 3
+          if-no-files-found: error
