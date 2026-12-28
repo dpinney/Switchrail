@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-28
+
+### Changed
+
+- Adjust **Settings → Sidebar → Quick Switch → Switcher width** to see more of each window title in ⌘Tab. The default is 35% of the usable width of each display. Your regular sidebar keeps its own width.
+- **Sidebar Layout** and **Sidebar Shortcuts** now have their own pages in Settings. The shortcut guide follows the position of the sidebar.
+- Closing the last window of an app removes its last sidebar row. The separate list of apps without windows has been removed.
+- Snapshot and Live previews take up less room in the switcher. The bottom switcher scrolls to the selected window and keeps titles visible.
+- Switchrail has a new violet app icon with the same two arrows.
+
+### 更新
+
+- 在「设置 → 应用栏 → 快速切换 → 切换器宽度」中调整 ⌘Tab 面板的宽度，以显示更完整的窗口标题。默认为每台显示器可用宽度的 35%，不影响屏幕边缘的应用栏宽度。
+- 「应用栏布局」和「应用栏快捷键」现已各自独立成页。快捷键说明会随应用栏位置更新。
+- 已移除无窗口应用列表。关闭最后一个窗口后，该应用不再显示在应用栏中。
+- 切换器中的快照和实时预览更小。底部切换器会保留标题并滚动到所选窗口。
+- 新的紫色应用图标保留了原来的双箭头。
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed

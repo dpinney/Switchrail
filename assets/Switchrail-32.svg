@@ -1,8 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="32" height="32" viewBox="0 0 32 32">
   <title>Switchrail at 32 pixels</title>
-  <rect x="3" y="3" width="26" height="26" rx="6.5" fill="#B54426"/>
-  <g fill="none" stroke="#FFF4E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M10 14V12H22 M19 9L22 12L19 15"/>
-    <path d="M22 18V20H10 M13 23L10 20L13 17"/>
-  </g>
+  <defs>
+    <linearGradient id="violet" x1=".28" y1="0" x2=".67" y2="1">
+      <stop stop-color="#bb70ff"/>
+      <stop offset=".44" stop-color="#712cf4"/>
+      <stop offset="1" stop-color="#3118c1"/>
+    </linearGradient>
+    <radialGradient id="blue" cx=".06" cy="1" r=".83">
+      <stop stop-color="#398cff"/>
+      <stop offset="1" stop-color="#4751ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".4" stop-color="#fff"/>
+      <stop offset=".58" stop-color="#d3d6ff"/>
+      <stop offset=".82" stop-color="#6350d9"/>
+    </linearGradient>
+    <rect id="tile" x="3" y="3" width="26" height="26" rx="7"/>
+    <path id="arrow" d="M8 20V14Q8 9.4 12.6 9.4H17.8V7.65C17.8 6.75 18.8 6.2 19.55 6.8L24.5 10.65Q25.55 11.55 24.5 12.45L19.55 16.3C18.8 16.9 17.8 16.4 17.8 15.45V13.55H13Q11.9 13.55 11.9 14.7V20Z" fill="url(#glass)"/>
+    <clipPath id="head"><rect x="16" width="16" height="17.92"/></clipPath>
+  </defs>
+  <use xlink:href="#tile" fill="url(#violet)"/>
+  <use xlink:href="#tile" fill="url(#blue)"/>
+  <use xlink:href="#arrow"/>
+  <use xlink:href="#arrow" transform="rotate(180 16 16)"/>
+  <g clip-path="url(#head)"><use xlink:href="#arrow"/></g>
 </svg>

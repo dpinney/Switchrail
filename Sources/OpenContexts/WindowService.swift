@@ -6,7 +6,6 @@ import OSLog
 
 @MainActor
 final class WindowService: ObservableObject {
-    @Published private(set) var windowlessApps: [RunningApp] = []
     @Published private(set) var windows: [WindowInfo] = []
     @Published private(set) var appBadges: [String: String] = [:]
     @Published private(set) var hasAccessibility = false
@@ -59,7 +58,6 @@ final class WindowService: ObservableObject {
         let fullscreenScreenIDs: Set<UInt32>
         let activeAppIDs: Set<String>
         let badgeReads: [String: DockBadgeRead]?
-        var windowlessApps: [RunningApp] = []
         var discoveries: [pid_t: WindowSpaces.DiscoveryState] = [:]
         var spaceSnapshot: WindowSpaces.Snapshot?
     }
@@ -221,7 +219,6 @@ final class WindowService: ObservableObject {
         cancelWindowCommands()
         if hasCompletedInitialScan { hasCompletedInitialScan = false }
         tracked = []
-        if !windowlessApps.isEmpty { windowlessApps = [] }
         discoveries.removeAll()
         spaceSnapshot = nil
         externalFocusedID = nil
@@ -236,7 +233,6 @@ final class WindowService: ObservableObject {
         let orderedIDs = Self.mergeOrder(previous: tracked.map(\.id), incoming: result.windows.map(\.id),
                                          focused: result.focusedID)
 
-        if windowlessApps != result.windowlessApps { windowlessApps = result.windowlessApps }
         externalFocusedID = result.focusedID
         discoveries = result.discoveries
         spaceSnapshot = result.spaceSnapshot
@@ -248,20 +244,6 @@ final class WindowService: ObservableObject {
         if appBadges != badgeState.badges { appBadges = badgeState.badges }
         if !hasCompletedInitialScan { hasCompletedInitialScan = true }
         publishWindows()
-    }
-
-    func reopen(_ app: RunningApp) {
-        guard windowlessApps.contains(app),
-              let running = NSRunningApplication(processIdentifier: app.processID),
-              !running.isTerminated, let url = running.bundleURL,
-              (running.bundleIdentifier ?? url.path) == app.appID else { return }
-        cancelActivation()
-        // Launch Services delivers the same reopen request as clicking the Dock icon.
-        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
-            if error != nil {
-                Task { @MainActor in _ = running.activate(options: []) }
-            }
-        }
     }
 
     func activate(_ id: String) {
@@ -917,7 +899,6 @@ final class WindowService: ObservableObject {
         request: WindowRequest? = nil
     ) -> ScanResult {
         var discovered: [TrackedWindow] = []
-        var scannedApps: [RunningApp] = []
         var focusedElement: AXUIElement?
         let previousByPID = Dictionary(grouping: previous, by: { $0.info.processID })
         let activePIDs = Set(applications.map(\.processID))
@@ -929,11 +910,9 @@ final class WindowService: ObservableObject {
             discoveryState[pid] = state
         }
         let knownIDs = Set(previous.compactMap(\.windowID)).union(discoveryState.values.flatMap { $0.windows.keys })
-        var otherSpaceOwners = Set<pid_t>()
         var missingOwners = Set<pid_t>()
         if let topology {
             for (id, pid) in topology.owners where topology.space(for: id)?.isCurrent == false {
-                otherSpaceOwners.insert(pid)
                 if !knownIDs.contains(id) { missingOwners.insert(pid) }
             }
         }
@@ -950,8 +929,6 @@ final class WindowService: ObservableObject {
             switch appWindowsRead {
             case let .value(windows):
                 appWindows = windows
-                scannedApps.append(RunningApp(processID: application.processID, appID: application.appID,
-                                              name: application.appName))
             case .failure(.invalidUIElement):
                 appWindows = []
             case .noValue, .failure:
@@ -1144,8 +1121,6 @@ final class WindowService: ObservableObject {
             fullscreenScreenIDs: request?.isCancelled == true ? [] : fullscreenDisplays(in: discovered),
             activeAppIDs: Set(applications.map(\.appID)),
             badgeReads: badgeReads,
-            windowlessApps: RunningApp.withoutWindows(scannedApps, windows: discovered.map(\.info),
-                                                      otherSpaceOwners: otherSpaceOwners),
             discoveries: discoveryState,
             spaceSnapshot: topology
         )

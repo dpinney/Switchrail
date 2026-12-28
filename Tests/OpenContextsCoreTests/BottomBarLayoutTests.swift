@@ -2,6 +2,14 @@ import XCTest
 @testable import OpenContextsCore
 
 final class BottomBarLayoutTests: XCTestCase {
+    func testKeyboardBarScrollsInsteadOfDroppingTitles() {
+        let bar = BottomBarLayout(available: 224.5, preferredWidths: [120, 400, 550],
+                                  headerWidths: [85], showsTitles: true, scrollTitles: true)
+        XCTAssertTrue(bar.showsTitles)
+        XCTAssertEqual(bar.itemWidths, [120, 224, 224])
+        XCTAssertEqual(bar.totalWidth, 612)
+    }
+
     func testNaturalWidthsRoundUpAndRespectBounds() {
         let bar = BottomBarLayout(available: 1000, preferredWidths: [50, 105.25, 300],
                                   headerWidths: [22, 58.1, 200], showsTitles: true)

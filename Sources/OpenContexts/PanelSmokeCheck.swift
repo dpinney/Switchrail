@@ -20,14 +20,12 @@ enum PanelSmokeCheck {
         NSLog("Checking sidebar actions")
         var windowMoves: [(String, String, String?)] = []
         var groupMoves: [(String, String?)] = []
-        var reopened: [RunningApp] = []
         var closedWindowIDs: [String] = []
         var delayCloseProbes = false
         var deferredProbes: [(Bool) -> Void] = []
         let sidebar = SidebarPanel(
             screen: screen,
             onActivate: { _ in },
-            onReopen: { reopened.append($0) },
             canCloseWindow: { id, completion in
                 if delayCloseProbes { deferredProbes.append(completion) }
                 else { completion(id != "smoke-2") }
@@ -48,26 +46,23 @@ enum PanelSmokeCheck {
                        processID: ProcessInfo.processInfo.processIdentifier)
         }
         let groups = [WindowGroup(id: GroupStore.ungroupedID, name: "未分组")]
-        let app = RunningApp(processID: 12345, appID: "test.editor", name: "Editor")
-        sidebar.update(groups: groups, windowsByGroup: [:], windowlessApps: [app],
-                       alwaysVisible: true, fullscreen: false, showUngrouped: false, showCreateGroup: false)
-        guard sidebar.isVisible, sidebar.smokeEdgeTargetsAreValid, sidebar.smokeRowOrder == ["apps", "app:12345"],
-              sidebar.smokePressApplication(), reopened == [app] else {
-            return fail("windowless app could not be reopened from its own section")
+        sidebar.update(groups: groups, windowsByGroup: [:], alwaysVisible: true, fullscreen: false,
+                       showUngrouped: false, showCreateGroup: false)
+        guard !sidebar.isVisible, sidebar.smokeRowOrder.isEmpty, sidebar.keyboardRows.isEmpty else {
+            return fail("empty sidebar left a selectable row")
         }
         sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
-                       windowlessApps: [app], alwaysVisible: true, fullscreen: false,
-                       position: .bottom, itemDisplayMode: .icon)
+                       alwaysVisible: true, fullscreen: false, position: .bottom, itemDisplayMode: .icon)
         sidebar.contentView?.layoutSubtreeIfNeeded()
-        guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeBottomItemsFit(windowCount: 2, maximumWindowWidth: 44) else {
-            return fail("windowless app did not fit the bottom icon bar")
+        guard sidebar.smokeEdgeTargetsAreValid, sidebar.smokeBottomItemsFit(windowCount: 1, maximumWindowWidth: 44) else {
+            return fail("single window did not fit the bottom icon bar")
         }
         sidebar.smokeBeginDrag()
         sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: [windows[0]]],
                        alwaysVisible: true, fullscreen: false)
         sidebar.smokeEndDrag()
         guard sidebar.smokeRowOrder == ["g:\(GroupStore.ungroupedID)", "w:smoke-0"] else {
-            return fail("obsolete app row remained after drag")
+            return fail("unexpected rows after dragging a window")
         }
         let area = SidebarPanel.usableArea(frame: screen.frame, visible: screen.visibleFrame)
         let secondary = NSRect(x: -1440, y: -80, width: 1440, height: 900)
@@ -735,6 +730,22 @@ enum PanelSmokeCheck {
                 }
             }
         }
+        for position in SidebarPosition.allCases {
+            for mode in WindowPreviewMode.allCases {
+                for percent in [CGFloat(20), 65] {
+                    sidebar.update(groups: groups, windowsByGroup: [GroupStore.ungroupedID: Array(windows.prefix(4))],
+                                   alwaysVisible: true, fullscreen: false, showCreateGroup: false,
+                                   switcherWidthPercent: percent, position: position, previewMode: mode, showsAppNames: true)
+                    sidebar.setKeyboardPresentation(centered: true, scale: 1.5, query: "Window", matches: 4)
+                    sidebar.setSwitching(true)
+                    sidebar.setKeyboardSelection(.window(windows[3].id))
+                    guard sidebar.smokeSwitcherWidthIs(percent), sidebar.smokeSwitcherSelectionFits(mode) else {
+                        return fail("switcher width or selection failed: \(position) \(mode) \(percent) \(sidebar.smokeLayoutDescription)")
+                    }
+                }
+                sidebar.setSwitching(false)
+            }
+        }
         defer { sidebar.close() }
         if let path = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"], !path.isEmpty {
             guard path.hasPrefix("/") else { return fail("SWITCHRAIL_SIDEBAR_PROOFS must be an absolute path") }
@@ -760,6 +771,27 @@ enum PanelSmokeCheck {
                     groups[1].id: [window("Safari", "Safari", "Grid flexibility"), window("Notes", "Notes", "Field notes"),
                                    window("Preview", "Preview", "Load forecast.pdf")],
                     groups[2].id: [window("Terminal", "Terminal", "Switchrail — zsh"), window("TextEdit", "TextEdit", "Release notes")]]
+        let titles = [groups[0].id: [
+            window("finder", "Finder", "Research interviews and transcripts"),
+            window("Safari", "Safari", "Field guide to the birds of North America"),
+            window("Notes", "Notes", "Field notes — December shoreline survey"),
+            window("Preview", "Preview", "Shoreline survey — annotated maps.pdf")
+        ]]
+        let colors = [NSColor.systemBlue, .systemTeal, .systemOrange, .systemGreen]
+        panel.appearance = NSAppearance(named: .aqua)
+        for percent in [CGFloat(20), 35, 60] {
+            for mode in WindowPreviewMode.allCases {
+                panel.update(groups: [groups[0]], windowsByGroup: titles, alwaysVisible: true, fullscreen: false,
+                             showCreateGroup: false, switcherWidthPercent: percent, position: .right,
+                             language: .en, previewMode: mode, showsAppNames: true, showsHeaders: false)
+                panel.setKeyboardPresentation(centered: true, scale: 1.25, query: "", matches: 4, showCommandsHint: true)
+                panel.setSwitching(true)
+                panel.setKeyboardSelection(.window("Notes"))
+                if mode != .off { panel.smokeSetPreviews(colors.map(samplePreview)) }
+                try exportView(view, to: directory, name: "width-\(Int(percent))-\(mode.rawValue)")
+                panel.setSwitching(false)
+            }
+        }
         panel.updateBadges(["com.apple.mail": "3"])
         panel.updateFocusedWindow("Safari")
         for (style, name) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
@@ -807,7 +839,7 @@ enum PanelSmokeCheck {
         }
     }
 
-    private static func exportView(_ view: NSView, to directory: URL, name: String) throws {
+    static func exportView(_ view: NSView, to directory: URL, name: String) throws {
         func write(_ bitmap: NSBitmapImageRep, _ suffix: String) throws {
             guard let data = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: directory.appendingPathComponent("\(name)\(suffix).png"), options: .atomic)

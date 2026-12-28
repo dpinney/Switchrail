@@ -140,11 +140,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.schedulePanelRefresh(includingSwitcher: true)
         }.store(in: &cancellables)
 
-        windowService.$windowlessApps.dropFirst().sink { [weak self] _ in
-            guard self?.settings.showWindowlessApps == true else { return }
-            self?.schedulePanelRefresh()
-        }.store(in: &cancellables)
-
         windowService.$fullscreenScreenIDs.sink { [weak self] _ in
             self?.schedulePanelRefresh()
         }
@@ -237,7 +232,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     if self.session != nil { self.finishSwitcher(activating: windowID) }
                     else { self.windowService.activate(windowID) }
                 },
-                onReopen: { [weak self] in self?.windowService.reopen($0) },
                 canCloseWindow: { [weak self] id, completion in
                     self?.windowService.canClose(id, completion: completion)
                 },
@@ -357,7 +351,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.update(
                 groups: groups,
                 windowsByGroup: windows,
-                windowlessApps: !switching && settings.showWindowlessApps ? windowService.windowlessApps : [],
                 alwaysVisible: settings.sidebarMode == .always,
                 fullscreen: windowService.fullscreenScreenIDs.contains(id),
                 enabled: settings.sidebarMode != .hidden,
@@ -365,6 +358,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 showCreateGroup: !switching && (editing || (grouped && settings.showCreateGroup)),
                 verticalAlignment: settings.sidebarVerticalAlignment,
                 sidebarWidth: CGFloat(settings.sidebarWidth),
+                switcherWidthPercent: (switching || editing) ? CGFloat(settings.switcherWidthPercent) : nil,
                 position: settings.sidebarPosition,
                 itemDisplayMode: switching || editing ? .iconAndTitle : settings.sidebarItemDisplayMode,
                 language: settings.language, previewMode: (switching || editing) ? settings.switcherPreviewMode : settings.sidebarPreviewMode,
@@ -831,7 +825,15 @@ extension AppController {
         app.groupStore.updateLiveWindows(app.windowService.windows)
         app.configureShortcuts()
         app.rebuildPanels()
-        guard !app.sidebars.isEmpty, app.shortcuts.smokePress(48, flags: .maskCommand),
+        guard !app.sidebars.isEmpty else { return "missing display panels" }
+        for percent in [20.0, 65.0] {
+            app.settings.setSwitcherWidthPercent(percent)
+            guard app.shortcuts.smokePress(48, flags: .maskCommand),
+                  app.sidebars.values.allSatisfy({ $0.smokeSwitcherWidthIs(CGFloat(percent)) }),
+                  app.shortcuts.smokePress(53) else { return "Command-Tab width mismatch at \(percent)%" }
+        }
+        app.settings.setSwitcherWidthPercent(AppSettings.defaultSwitcherWidthPercent)
+        guard app.shortcuts.smokePress(48, flags: .maskCommand),
               app.session?.results.count == 2, let first = app.session?.selectedWindowID,
               app.sidebars.values.allSatisfy({ $0.isVisible && $0.isSwitching }) else { return "Command-Tab did not present two windows" }
         guard app.shortcuts.smokePress(48, flags: .maskCommand),

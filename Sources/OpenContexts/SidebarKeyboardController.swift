@@ -233,7 +233,6 @@ final class SidebarKeyboardController {
             store.togglePin(id: id)
             render()
         case .newWindow:
-            if case .app = target { open(target); break }
             guard case let .window(id) = target else { NSSound.beep(); break }
             end()
             newWindow(for: id)
@@ -288,11 +287,6 @@ final class SidebarKeyboardController {
         case let .window(id):
             end()
             service.activate(id)
-        case let .app(pid):
-            guard let app = service.windowlessApps.first(where: { $0.processID == pid })
-            else { NSSound.beep(); return }
-            end()
-            service.reopen(app)
         case let .group(group):
             let membership = store.groupIDsByWindowID
             if let window = service.windows.first(where: {
@@ -364,20 +358,38 @@ final class SidebarKeyboardController {
         refresh(preferred: target)
     }
 
-    static func help(bottom: Bool, language: AppLanguage) -> String {
+    struct CommandGroup {
+        let title: String
+        let entries: [(keys: String, action: String)]
+    }
+
+    static func commandGroups(bottom: Bool) -> [CommandGroup] {
         let row = bottom ? "← →" : "↑ ↓"
         let group = bottom ? "↑ ↓" : "← →"
-        let entries = [
-            (row, "Select a row"), (group + "  /  Tab", "Jump between groups"),
-            ("⌥ " + row, "Reorder a window or group"), ("⌥ " + group, "Move a window between groups"),
-            ("↩", "Open window, app or most recent window in group"), ("P", "Pin or unpin"),
-            ("J / K", "Next / previous row"), ("S", "Search windows"),
-            ("H / L", "Left / right half"), ("C", "Center window"),
-            ("M / U", "Minimize / restore"), ("Z / F", "Zoom / full screen"),
-            ("N", "New Window"), ("⌘W", "Close Window"), ("G", "New Group"),
-            ("⇧⌘G", "Group selected window"), ("R", "Rename Group"),
-            ("⌘⌫", "Delete Group"), ("Esc", "Cancel")
+        return [
+            CommandGroup(title: "Navigation", entries: [
+                (row, "Select a row"), ("J / K", "Next / previous row"),
+                (group + " / Tab", "Jump between groups"), ("S", "Search windows"),
+                ("↩", "Open window or most recent window in group"), ("Esc", "Cancel")
+            ]),
+            CommandGroup(title: "Window layout", entries: [
+                ("H / L", "Left / right half"), ("C", "Center window"),
+                ("M / U", "Minimize / restore"), ("Z / F", "Zoom / full screen")
+            ]),
+            CommandGroup(title: "Windows", entries: [
+                ("P", "Pin or unpin"), ("N", "New Window"), ("⌘W", "Close Window")
+            ]),
+            CommandGroup(title: "Groups", entries: [
+                ("⌥ " + row, "Reorder a window or group"), ("⌥ " + group, "Move a window between groups"),
+                ("G", "New Group"), ("⇧⌘G", "Group selected window"), ("R", "Rename Group"),
+                ("⌘⌫", "Delete Group")
+            ])
         ]
-        return entries.map { $0.0 + "    " + L10n.text($0.1, language: language) }.joined(separator: "\n")
+    }
+
+    static func help(bottom: Bool, language: AppLanguage) -> String {
+        commandGroups(bottom: bottom).flatMap(\.entries).map {
+            $0.keys + "    " + L10n.text($0.action, language: language)
+        }.joined(separator: "\n")
     }
 }
