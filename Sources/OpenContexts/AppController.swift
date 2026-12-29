@@ -933,10 +933,13 @@ extension AppController {
         d.set("live", forKey: "switcherPreviewMode")
         d.set(true, forKey: "sidebarGroupsEnabled")
         d.set(true, forKey: "searchShortcutEnabled")
+        NSLog("Focus test step 0")
         let app = AppController(settings: AppSettings(defaults: d), groupStore: GroupStore(fileURL: groupFile))
+        NSLog("Focus test step 1")
         app.configureShortcuts()
         let frames = [CGRect(x: 44, y: 72, width: 600, height: 400),
                       CGRect(x: 98, y: 88, width: 520, height: 380)]
+        NSLog("Focus test step 2")
         let windows = frames.enumerated().map { i, frame -> NSWindow in
             let w = NSWindow(contentRect: .zero, styleMask: [.titled,.closable,.resizable], backing: .buffered, defer: false)
             w.title = "Shrink Verify \(i)"
@@ -948,6 +951,7 @@ extension AppController {
             return w
         }
         defer { windows.forEach { $0.close() } }
+        NSLog("Focus test step 3")
         NSApp.activate(ignoringOtherApps: true)
         let shortcut = KeyboardShortcut.shrinkActiveWindow
         func press(_ key: KeyboardShortcut = .shrinkActiveWindow) -> Bool {
@@ -963,14 +967,18 @@ extension AppController {
             }
             return false
         }
+        NSLog("Focus test step 4")
         guard await focus(windows[0]) else { return "Could not focus first fixture" }
+        NSLog("Focus test step 5")
         let first = windows[0].frame
         let second = windows[1].frame
         let expected = [CGSize(width: 540, height: 360), CGSize(width: 486, height: 324),
                         CGSize(width: 470, height: 292), CGSize(width: 470, height: 263),
                         CGSize(width: 470, height: 260), CGSize(width: 470, height: 260)]
         for (i, size) in expected.enumerated() {
+            NSLog("Focus test step 6")
             guard press() else { return "Shortcut was not handled at press \(i)" }
+            NSLog("Focus test step 7")
             let frame = windows[0].frame
             print("Press \(i+1) -> \(frame), original \(first)")
             guard frame.size == size, abs(frame.midX - first.midX) <= 1, abs(frame.midY - first.midY) <= 1,
@@ -979,20 +987,26 @@ extension AppController {
             }
         }
         let now = windows[0].frame
+        NSLog("Focus test step 8")
         guard await focus(windows[1]) else { return "Could not focus second fixture" }
+        NSLog("Focus test step 9")
         let alternate = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
         guard app.settings.setShortcut(alternate, target: .shrinkActiveWindow) else { return "Recording failed" }
+        NSLog("Focus test step 10")
         app.applyShortcutSettings()
         guard !press(shortcut), press(alternate), windows[0].frame == now, windows[1].frame.width == 470,
             windows[1].frame.height == 342, NSApp.keyWindow === windows[1] else { return "Retarget/custom mismatch" }
+        NSLog("Focus test step 11")
         let saved = AppSettings(defaults: d)
         guard saved.shrinkActiveWindowShortcut == alternate, saved.switcherWidthPercent == 47, saved.sidebarWidth == 205,
               saved.sidebarPreviewMode == .snapshot, saved.switcherPreviewMode == .live,
               saved.sidebarGroupsEnabled else { return "Other settings changed" }
         app.settings.clearShrinkShortcut()
+        NSLog("Focus test step 10")
         app.applyShortcutSettings()
         guard !press(alternate), !press(shortcut) else { return "Disabled shortcut still active" }
         print("PASS: two live AppKit windows, 6 presses, minimum size, focus change, custom binding, disabled binding, saved settings")
+        NSLog("Focus test step 12")
         if AXIsProcessTrusted() {
             windows[1].setFrame(second, display: true)
             let id = CGWindowID(windows[1].windowNumber)

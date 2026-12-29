@@ -2,13 +2,17 @@ import AppKit
 
 MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--check-shrink-104") {
+        NSLog("Starting local active window check")
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        NSLog("Set activation policy")
         Task { @MainActor in
+            NSLog("Entered main actor test")
             if let reason = await AppController.verifyShrinkShortcut() {
                 print("FAIL: " + reason)
                 exit(1)
             }
+            NSLog("Completed active window and routing checks")
             exit(0)
         }
         app.run()

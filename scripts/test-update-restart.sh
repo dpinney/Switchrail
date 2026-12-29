@@ -4,7 +4,23 @@
 # macOS runner. Never modify /Applications or use an operator's signing key.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104
+export NSUnbufferedIO=YES
+if ! dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104; then
+    sleep 5
+    python3 - <<'DIAG'
+from pathlib import Path
+import json
+for p in (Path.home()/'Library/Logs/DiagnosticReports').glob('Switchrail*.ips'):
+    r = json.loads(p.read_text().split('\n',1)[1])
+    print(p.name,r.get('exception'),r.get('termination'),r.get('asi'))
+    for t in r.get('threads',[]):
+        if not t.get('triggered'): continue
+        print(t.get('name',''),t.get('queue',''))
+        for f in t.get('frames',[])[:36]:
+            print(r['usedImages'][f['imageIndex']].get('name'), f.get('symbol'), f.get('symbolLocation'))
+DIAG
+    exit 1
+fi
 source "$(dirname "$0")/test-sign-locally.sh" dist/Switchrail.zip
 unset -f open sleep
 
