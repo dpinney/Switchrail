@@ -246,6 +246,9 @@ final class Probe: NSObject, NSApplicationDelegate {
                 await waitForLabels()
                 check(find("mc",in:root) != nil && badges.count==4,"Correct labels on native re-entry \(index)")
             }
+            // The Dock ignores Escape while the entry animation is still under way.
+            // Wait for the view and its controls to settle before timing the exit.
+            await pause(550)
             check(find("mc",in:root) != nil, "Native view live before Escape \(index)")
             var owner:pid_t=0
             AXUIElementGetPid(root,&owner)

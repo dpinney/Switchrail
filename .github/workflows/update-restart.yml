@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 16
       - name: Run the public API probe with the host's existing grants
         run: |
           set -euo pipefail
@@ -44,11 +45,21 @@ jobs:
           export VIEWER="$viewer"
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" trust
 
-      - name: Save any unexpected state on the isolated test desktop
-        if: failure()
+      - name: Compare a stalled fixture before and after the main-thread delay fix
+        if: always()
+        run: |
+          set -euo pipefail
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+          git show 012994103447cf159b2250074089819b5775a5c7:Sources/OpenContexts/MissionControlLabels.swift > "$RUNNER_TEMP/Original.swift"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/BlockedUIProbe.swift "$RUNNER_TEMP/Original.swift" "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/Original"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/BlockedUIProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/Guarded"
+          "$RUNNER_TEMP/Original" "$RUNNER_TEMP/mission-proofs" original
+          "$RUNNER_TEMP/Guarded" "$RUNNER_TEMP/mission-proofs" guarded
+      - name: Save synthetic window proofs
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mission-${{ matrix.os }}
           path: ${{ runner.temp }}/mission-proofs/*.png
           retention-days: 1
-          if-no-files-found: ignore
+          if-no-files-found: warn
