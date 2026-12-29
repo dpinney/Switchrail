@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-29
+
 ### Changed
 
 - **Switch Bar** is the window list at the screen edge. **Switch Rail** opens with ⌘Tab. Each now has its own Settings pane for order, previews, app names, pins and groups.
