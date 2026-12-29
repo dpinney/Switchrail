@@ -169,7 +169,9 @@ The app first matches windows by app identifier and document URL, falling back t
 
 ### Development plan
 
-**1.0.4.** Shrink Active Window is the only new window command. This build carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Both that installer and the previous stable release, 1.0.2, can update through the [stable channel](updates/stable.json).
+**Stable release.** [Switchrail 1.0.4](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.4) adds Shrink Active Window and carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Both 1.0.2 and 1.0.3 can update through the [stable channel](updates/stable.json).
+
+**Verification.** The [release build](https://github.com/dpinney/Switchrail/actions/runs/52443593159) produced an Intel and Apple silicon app and passed signing, restart and rollback checks. Two-app tests on [macOS 15](https://github.com/dpinney/Switchrail/actions/runs/52443005630) and [macOS 26](https://github.com/dpinney/Switchrail/actions/runs/52444593137) used Accessibility to shrink the focused window from 600 × 400 to its 470 × 260 minimum. The center stayed within one point. Rapid presses after a focus change affected only the second window.
 
 **Follow-up checks.** Try repeated presses in apps with minimum sizes or text grids, especially across physical displays with different scaling. Check saved shortcuts, groups, ⌘Tab, search and previews after an upgrade. Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form.
 
