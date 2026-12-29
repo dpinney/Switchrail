@@ -21,8 +21,8 @@ private enum MissionControlReader {
     static func read(dock: pid_t, watchExit: Bool) async -> Snapshot? {
         await withCheckedContinuation { result in
             queue.async {
-                let labels = autoreleasepool { snapshot(dock: dock, watchExit: watchExit) }
-                result.resume(returning: labels)
+                let value = autoreleasepool { snapshot(dock: dock, watchExit: watchExit) }
+                result.resume(returning: value)
             }
         }
     }
@@ -161,16 +161,24 @@ final class MissionControlLabels: NSObject {
     private func restart() {
         polling?.cancel()
         polling = nil
+        stopWatching()
         hide()
         guard enabled, !sleeping, !inactive else { return }
         // The Dock doesn't consistently announce entry. The idle probe only checks
         // its immediate children. Never block the switcher on another process.
         polling = Task { [weak self] in
+            var dockPID: pid_t?
             while !Task.isCancelled {
                 let deadline = CACurrentMediaTime() + 0.30
                 let snapshot: MissionControlReader.Snapshot?
-                if let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first {
-                    snapshot = await MissionControlReader.read(dock: dock.processIdentifier, watchExit: self?.mission == nil)
+                let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+                    .first?.processIdentifier
+                if pid != dockPID {
+                    self?.stopWatching()
+                    dockPID = pid
+                }
+                if let pid {
+                    snapshot = await MissionControlReader.read(dock: pid, watchExit: self?.mission == nil)
                 } else {
                     snapshot = nil
                 }
@@ -219,14 +227,19 @@ final class MissionControlLabels: NSObject {
         panels = next
     }
 
-    private func hide() {
-        expiration?.cancel()
-        expiration = nil
+    // Thumbnails can briefly stop matching during an animation. Hide them
+    // immediately, but keep observing until the Dock actually closes the view.
+    private func stopWatching() {
         if let observer = exitObserver {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
             exitObserver = nil
         }
         mission = nil
+    }
+
+    private func hide() {
+        expiration?.cancel()
+        expiration = nil
         current.removeAll()
         panels.values.forEach { $0.orderOut(nil) }
         panels.removeAll()

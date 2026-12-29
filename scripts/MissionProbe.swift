@@ -166,6 +166,22 @@ final class Probe: NSObject, NSApplicationDelegate {
         catch { note("Tool failed \(error)") }
     }
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
+    func waitForLabels() async {
+        let start=ProcessInfo.processInfo.systemUptime
+        var high=0
+        while ProcessInfo.processInfo.systemUptime-start < 3.5 {
+            let count=badges.count
+            high=max(count,high)
+            if count==4 {
+                await pause(160)
+                high=max(badges.count,high)
+                if badges.count==4 {break}
+            }
+            await pause(30)
+        }
+        note("Readiness elapsed=\(ProcessInfo.processInfo.systemUptime-start) high=\(high) final=\(badges.count)")
+        check(high<=4,"There were no duplicate labels while loading")
+    }
     func go() async {
         guard let viewer=ProcessInfo.processInfo.environment["VIEWER"],let root=dock() else { exit(1) }
         let folder=URL(fileURLWithPath:dir)
@@ -193,7 +209,7 @@ final class Probe: NSObject, NSApplicationDelegate {
         try? Data().write(to:folder.appendingPathComponent("exit"))
         await pause(700)
         labels.setEnabled(true)
-        await pause(700)
+        await waitForLabels()
         check(badges.count==4,"All windows after enabling")
         let center=NSWorkspace.shared.notificationCenter
         center.post(name:NSWorkspace.screensDidSleepNotification,object:nil)
@@ -204,11 +220,11 @@ final class Probe: NSObject, NSApplicationDelegate {
         await pause(500)
         check(badges.isEmpty,"No labels in an inactive session")
         center.post(name:NSWorkspace.sessionDidBecomeActiveNotification,object:nil)
-        await pause(700)
+        await waitForLabels()
         check(badges.count==4,"Active session resumes labeling")
         NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
         check(badges.isEmpty,"Display change invalidates old frames immediately")
-        await pause(700)
+        await waitForLabels()
         check(badges.count==4,"Fresh geometry after display change")
         for _ in 0..<4 {
             labels.setEnabled(false)
@@ -218,7 +234,7 @@ final class Probe: NSObject, NSApplicationDelegate {
         await pause(650)
         check(badges.isEmpty,"Late reads after disable cannot restore stale labels")
         labels.setEnabled(true)
-        await pause(600)
+        await waitForLabels()
         check(badges.count==4,"No duplicate windows after re-enable")
         NotificationCenter.default.addObserver(self,selector:#selector(received(_:)),name: Notification.Name("Switchrail.DockElementDestroyed"),object:nil)
         for index in 0..<5 {
@@ -227,7 +243,7 @@ final class Probe: NSObject, NSApplicationDelegate {
                     if index % 2 == 1 { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]) }
                     else {run("/usr/bin/open",["-a","Mission Control"])}
                 }
-                await pause(1100)
+                await waitForLabels()
                 check(find("mc",in:root) != nil && badges.count==4,"Correct labels on native re-entry \(index)")
             }
             check(find("mc",in:root) != nil, "Native view live before Escape \(index)")
