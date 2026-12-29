@@ -76,6 +76,9 @@
 "No windows in this group" = "此分组没有可切换的窗口";
 "Menu bar" = "菜单栏";
 "Hide menu bar icon" = "隐藏菜单栏图标";
+"Mission Control" = "Mission Control";
+"Show window titles, app names and icons" = "显示窗口标题、应用名称和图标";
+"Enable %@ for window labels." = "请允许“%@”以显示窗口标签。";
 "While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings." = "图标隐藏时，从“应用程序”文件夹或聚焦搜索再次打开 Switchrail 即可显示设置。";
 "Startup" = "启动";
 "Open at login" = "登录时自动打开";

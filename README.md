@@ -20,7 +20,7 @@ The solid vermilion highlight marks the keyboard selection. A lighter tint and a
 
 | Pane | What you can change |
 | --- | --- |
-| **General** | Open at login, the menu bar icon and language. Check permissions, restart shortcuts or report a bug on GitHub. |
+| **General** | Open at login, the menu bar icon, Mission Control labels and language. Check permissions, restart shortcuts or report a bug on GitHub. |
 | **Switch Bar** | Keep it visible, show it on hover or turn it off. Choose **One list** or **Grouped** and decide whether to show Ungrouped and the New Group button. |
 | **Switch Rail** | Adjust width, zoom, centering, displays, desktops and group navigation for `⌘Tab`. |
 | **Layout** | Preview the left, right and bottom edges, vertical alignment, and icons with or without titles. Adjust Switch Bar width when titles appear at the left or right. |
@@ -33,6 +33,10 @@ The solid vermilion highlight marks the keyboard selection. A lighter tint and a
 **Window order.** Switch Bar starts in saved order. Switch Rail starts with the most recent window first. Dragging or pinning turns on saved order in the view you edited. Hiding pins or groups keeps the underlying data.
 
 **App names.** Turn on **Show app names** in either pane for titles like *Field notes · Notes*. Narrow lists, previews and the bottom edge place the app name below the title. Names are on by default at the bottom and off at the sides. For an icons-only Switch Bar, first choose **Layout → Display → Icons and titles**.
+
+**Mission Control.** In **Settings → General**, turn on **Show window titles, app names and icons**. Open Mission Control as usual. You can click through any label to choose the window underneath. Labels disappear when you leave, and work with “Group windows by application” off. In a stack, a window needs enough visible space for a label.
+
+Labels are off by default. They use the existing Accessibility grant to read Mission Control and match its thumbnails with the on-screen window list. Switchrail leaves uncertain matches blank. Labels do not capture images or request Screen Recording.
 
 **Previews.** On macOS 14 or later, choose **Snapshot** or **Live** separately in each pane and grant Screen Recording. Both default to **Off**. Snapshot refreshes when the list appears. Live keeps refreshing visible thumbnails and can use more energy. Switchrail keeps images in memory and clears them when the list hides. Each preview has a small app icon at the lower right. When a window cannot be captured, its icon appears alone. If you just granted access and still see icons, quit and reopen Switchrail.
 
@@ -172,6 +176,8 @@ The app first matches windows by app identifier and document URL, falling back t
 **Stable release.** [Switchrail 1.0.4](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.4) adds Shrink Active Window and carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Both 1.0.2 and 1.0.3 can update through the [stable channel](updates/stable.json).
 
 **Verification.** The [release build](https://github.com/dpinney/Switchrail/actions/runs/52443593159) produced an Intel and Apple silicon app and passed signing, restart and rollback checks. Two-app tests on [macOS 15](https://github.com/dpinney/Switchrail/actions/runs/52443005630) and [macOS 26](https://github.com/dpinney/Switchrail/actions/runs/52444593137) used Accessibility to shrink the focused window from 600 × 400 to its 470 × 260 minimum. The center stayed within one point. Rapid presses after a focus change affected only the second window.
+
+**Mission Control labels.** The separate 1.0.5 candidate adds one opt-in setting. [Native tests](https://github.com/dpinney/Switchrail/actions/runs/52446604050) on macOS 15 (Intel) and 26 (Apple silicon) covered duplicate titles, TextEdit, grouping on and off, Escape, App Exposé, selecting through a label and switching between two Spaces. The Dock’s Accessibility identifiers can change across system updates. If the expected view or an unambiguous frame is missing, hide the label. Verify simultaneous physical displays with different scaling in addition to the layout tests.
 
 **Follow-up checks.** Try repeated presses in apps with minimum sizes or text grids, especially across physical displays with different scaling. Check saved shortcuts, groups, ⌘Tab, search and previews after an upgrade. Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form.
 
