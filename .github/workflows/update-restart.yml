@@ -25,7 +25,7 @@ jobs:
           uname -m
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
-          xcrun swiftc -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
+          xcrun swiftc -parse-as-library -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
           xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/MissionProbe"
           printf '%s\n' 'Mission Control labels' 'An ordinary window from another application' > "$RUNNER_TEMP/North report.txt"
           open -a TextEdit "$RUNNER_TEMP/North report.txt"
