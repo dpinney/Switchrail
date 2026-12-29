@@ -25,7 +25,22 @@ jobs:
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
           xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
-          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs"
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" off
+          # The host is a fresh, disposable VM. Exercise the ordinary Mission Control user option.
+          original=$(defaults read com.apple.dock expose-group-apps 2>/dev/null || echo unset)
+          restore() {
+            if [[ "$original" == unset ]]; then
+              defaults delete com.apple.dock expose-group-apps
+            else
+              defaults write com.apple.dock expose-group-apps -bool "$original"
+            fi
+            killall -TERM Dock
+          }
+          trap restore EXIT
+          defaults write com.apple.dock expose-group-apps -bool true
+          killall -TERM Dock
+          sleep 5
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" grouped
       - name: Save synthetic window proofs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

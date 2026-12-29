@@ -1,7 +1,7 @@
 // Disposable GitHub-hosted Mac only. No permission changes or user documents.
 import AppKit
 import ApplicationServices
-import ScreenCaptureKit
+
 
 func note(_ line: String) {
     FileHandle.standardOutput.write(Data((line + "\n").utf8))
@@ -39,24 +39,6 @@ func list(_ element: AXUIElement, depth: Int=0) {
     let frame = bounds(element)
     note("AX\(depth) \(owner) \(ident) \(role) \(subrole) t=\(title.prefix(90)) d=\(detail.prefix(90)) b=\(desc(frame)) n=\(children.count)")
     if role == kAXListRole && depth == 1 && ident.isEmpty { return }
-    if depth >= 2 && (role == kAXButtonRole || ident.contains("mc.window")) {
-        var keys: CFArray?
-        AXUIElementCopyAttributeNames(element,&keys)
-        let names = (keys as? [String]) ?? []
-        note("Attributes \(names)")
-        for key in names where !["AXChildren","AXParent","AXPosition","AXSize","AXTitle","AXIdentifier","AXRole","AXSubrole","AXDescription"].contains(key) {
-            var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element,key as CFString,&value) == .success, let value else { continue }
-            if CFGetTypeID(value) == AXUIElementGetTypeID() {
-                let related = value as! AXUIElement
-                var p: pid_t = 0
-                AXUIElementGetPid(related,&p)
-                note("Link \(key) pid=\(p) \(desc(bounds(related)))")
-            } else if !(value is [Any]) {
-                note("Info \(key) \(String(describing:value).prefix(90))")
-            }
-        }
-    }
     for child in children.prefix(36) { list(child,depth:depth+1) }
 }
 
@@ -71,6 +53,32 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 @main @MainActor
 final class Probe: NSObject, NSApplicationDelegate {
     var windows:[NSWindow]=[]
+    var observer: AXObserver?
+    var variant: String { CommandLine.arguments[2] }
+    func observe(_ root:AXUIElement) {
+        var pid:pid_t = 0
+        AXUIElementGetPid(root,&pid)
+        var ax:AXObserver?
+        let result = AXObserverCreate(pid,{ _,e,key,_ in
+            let name: String = get(kAXIdentifierAttribute,e) ?? "unknown"
+            note("AXEvent "+(key as String)+" id="+name)
+        },&ax)
+        guard result == .success,let ax else {return}
+        observer=ax
+        CFRunLoopAddSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(ax),.commonModes)
+        for key in [kAXCreatedNotification,kAXWindowCreatedNotification,kAXLayoutChangedNotification,kAXFocusedUIElementChangedNotification,kAXSelectedChildrenChangedNotification,kAXUIElementDestroyedNotification,kAXApplicationActivatedNotification,kAXFocusedWindowChangedNotification] {
+            note("Watch \(key) \(AXObserverAddNotification(ax,root,key as CFString,nil).rawValue)")
+        }
+    }
+    func find(_ id:String, in e:AXUIElement, depth:Int=0)->AXUIElement? {
+        if depth > 6 {return nil}
+        let ident:String = get(kAXIdentifierAttribute,e) ?? ""
+        if ident==id {return e}
+        if depth>0 && !ident.hasPrefix("mc") {return nil}
+        let children:[AXUIElement] = get(kAXChildrenAttribute,e) ?? []
+        for c in children {if let result=find(id,in:c,depth:depth+1){return result}}
+        return nil
+    }
     let dir = CommandLine.arguments[1]
     let colors: [NSColor] = [.systemTeal,.systemOrange,.systemPurple,.systemPink]
     static func main() {
@@ -114,7 +122,7 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
 
     func snapshot(_ name: String, sc: Bool=false) async {
-        note("BEGIN \(name) active=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
+        note("BEGIN \(variant)-\(name) active=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
         let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
         for item in raw {
             let pid = item[kCGWindowOwnerPID as String] as? pid_t ?? 0
@@ -127,15 +135,8 @@ final class Probe: NSObject, NSApplicationDelegate {
             note("CG \(number) pid=\(pid) \(owner) level=\(level) t=\(owner == "Dock" || pid == getpid() ? title : "-") b=\(desc(frame))")
         }
         if AXIsProcessTrusted(), let root=dock() { list(root) }
-        if sc, CGPreflightScreenCaptureAccess(), let content=try? await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true) {
-            for window in content.windows {
-                let owner = window.owningApplication
-                guard owner?.processID == getpid() || owner?.bundleIdentifier == "com.apple.dock" else { continue }
-                note("SC \(window.windowID) \(owner?.applicationName ?? "-") t=\(window.title ?? "-") b=\(desc(window.frame))")
-            }
-        }
-        if sc, CGPreflightScreenCaptureAccess() { run("/usr/sbin/screencapture", ["-x",dir+"/"+name+".png"]) }
-        note("END \(name)")
+        if sc, CGPreflightScreenCaptureAccess() { run("/usr/sbin/screencapture", ["-x",dir+"/"+variant+"-"+name+".png"]) }
+        note("END \(variant)-\(name)")
     }
 
     func run(_ path:String,_ args:[String]) {
@@ -147,20 +148,42 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
     func go() async {
-        await pause(1100)
-        await snapshot("desktop",sc:true)
-        run("/usr/bin/open",["-a","Mission Control"])
-        await pause(1150)
-        await snapshot("mission",sc:true)
-        await pause(550)
-        key(53)
-        await pause(950)
-        await snapshot("cancel")
-        key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        note("Variant "+variant)
+        if let root=dock() { observe(root) }
         await pause(1000)
-        await snapshot("keyboard",sc:true)
+        await snapshot("desktop")
+        run("/usr/bin/open",["-a","Mission Control"])
+        await pause(1100)
+        await snapshot("mission",sc:true)
         key(53)
-        await pause(800)
+        await pause(850)
+        await snapshot("cancel")
+        key(125,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        await pause(900)
+        await snapshot("expose",sc:true)
+        key(53)
+        await pause(850)
+        await snapshot("expose-cancel")
+        key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        await pause(900)
+        if variant == "off", let root=dock(), let add=find("mc.spaces.add",in:root) {
+            note("Adding a disposable Space \(AXUIElementPerformAction(add,kAXPressAction as CFString).rawValue)")
+            await pause(1000)
+            await snapshot("added")
+            if let list = find("mc.spaces.list",in:root),let desktops:[AXUIElement]=get(kAXChildrenAttribute,list),desktops.count>1 {
+                note("Moving to second desktop \(AXUIElementPerformAction(desktops[1],kAXPressAction as CFString).rawValue)")
+                await pause(1200)
+                await snapshot("desktop-two",sc:true)
+                if find("mc",in:root)==nil { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]);await pause(1000) }
+                await snapshot("two",sc:true)
+                if let list = find("mc.spaces.list",in:root),let desktops:[AXUIElement]=get(kAXChildrenAttribute,list),desktops.count>1 {
+                    note("Back to first \(AXUIElementPerformAction(desktops[0],kAXPressAction as CFString).rawValue)")
+                    await pause(1000)
+                }
+            }
+        }
+        key(53)
+        await pause(900)
         await snapshot("end")
         exit(0)
     }
