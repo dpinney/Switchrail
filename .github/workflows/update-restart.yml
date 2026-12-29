@@ -43,3 +43,12 @@ jobs:
           codesign -s - --force "$viewer"
           export VIEWER="$viewer"
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" trust
+
+      - name: Save any unexpected state on the isolated test desktop
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mission-${{ matrix.os }}
+          path: ${{ runner.temp }}/mission-proofs/*.png
+          retention-days: 1
+          if-no-files-found: ignore

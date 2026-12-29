@@ -201,9 +201,43 @@ final class Probe: NSObject, NSApplicationDelegate {
         labels.setEnabled(true)
         await pause(600)
         check(badges.count==4,"No duplicate windows after re-enable")
-        key(53)
-        await pause(650)
-        check(badges.isEmpty,"Escape after re-enable removes all labels")
+        for index in 0..<5 {
+            if index>0 {
+                if find("mc",in:root)==nil {
+                    if index % 2 == 1 { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]) }
+                    else {run("/usr/bin/open",["-a","Mission Control"])}
+                }
+                await pause(1100)
+                check(find("mc",in:root) != nil && badges.count==4,"Correct labels on native re-entry \(index)")
+            }
+            check(find("mc",in:root) != nil, "Native view live before Escape \(index)")
+            let start = ProcessInfo.processInfo.systemUptime
+            key(53)
+            var state=""
+            var nativeEnded:Double?
+            var cleared:Double?
+            var worst:Double=0
+            while ProcessInfo.processInfo.systemUptime - start < 1.75 {
+                await pause(28)
+                let opened = find("mc",in:root) != nil
+                let now = ProcessInfo.processInfo.systemUptime - start
+                let count=badges.count
+                let next="native=\(opened) labels=\(count)"
+                if next != state {
+                    note("Exit \(index) ms=\(Int(now*1000)) "+next)
+                    state=next
+                }
+                if !opened {
+                    if nativeEnded==nil {nativeEnded=now}
+                    if count==0 && cleared==nil {cleared=now}
+                    if count>0 {worst=max(worst,now-(nativeEnded ?? now))}
+                }
+                if let cleared, now-cleared>0.45 {break}
+            }
+            if nativeEnded==nil || !badges.isEmpty { await snapshot("still-open-"+String(index),sc:true) }
+            check(nativeEnded != nil && cleared != nil && badges.isEmpty,"The Dock exited Mission Control and all labels cleared \(index)")
+            check(worst < 0.30 && ((cleared ?? 9)-(nativeEnded ?? 0)) < 0.35,"No stale panels after the Dock closed \(index)")
+        }
         labels.setEnabled(false)
         exit(errors.isEmpty ? 0 : 1)
     }
