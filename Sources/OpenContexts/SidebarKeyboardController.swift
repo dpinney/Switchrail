@@ -258,7 +258,7 @@ final class SidebarKeyboardController {
         case .help:
             dialog { _ in
                 let alert = NSAlert()
-                alert.messageText = self.label("Sidebar shortcuts")
+                alert.messageText = self.label("Key Guide")
                 alert.informativeText = Self.help(bottom: self.settings.sidebarPosition == .bottom,
                                                   language: self.settings.language)
                 alert.runModal()
@@ -369,7 +369,7 @@ final class SidebarKeyboardController {
         return [
             CommandGroup(title: "Navigation", entries: [
                 (row, "Select a row"), ("J / K", "Next / previous row"),
-                (group + " / Tab", "Jump between groups"), ("S", "Search windows"),
+                (group + " / Tab", "Jump between groups"), ("S", "Filter windows"),
                 ("↩", "Open window or most recent window in group"), ("Esc", "Cancel")
             ]),
             CommandGroup(title: "Window layout", entries: [

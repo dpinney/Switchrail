@@ -3,16 +3,23 @@ import CoreGraphics
 import OpenContextsCore
 import SwiftUI
 
+// Thin strokes and text need a brighter accent in dark mode than filled selections do.
+let settingsDetailColor = NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 1, green: 0.52, blue: 0.37, alpha: 1) : appAccentColor
+}
+
 extension Notification.Name {
     static let switchrailShowUpdates = Notification.Name("SwitchrailShowUpdates")
 }
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General"
-    case sidebar = "Sidebar"
-    case layout = "Sidebar layout"
+    case bar = "Switch Bar"
+    case rail = "Switch Rail"
+    case layout = "Layout"
     case shortcuts = "Shortcuts"
-    case sidebarShortcuts = "Sidebar shortcuts"
+    case keyGuide = "Key Guide"
     case updates = "Updates"
 
     var id: String { rawValue }
@@ -20,10 +27,11 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general: "slider.horizontal.3"
         case .updates: "arrow.down.circle"
-        case .sidebar: "sidebar.left"
+        case .bar: "sidebar.left"
+        case .rail: "rectangle.on.rectangle"
         case .layout: "rectangle.split.3x1"
         case .shortcuts: "keyboard"
-        case .sidebarShortcuts: "command"
+        case .keyGuide: "command"
         }
     }
 }
@@ -37,7 +45,8 @@ struct SettingsView: View {
     @State private var page: SettingsPage = .general
     @FocusState private var focusedPage: SettingsPage?
     @State private var hoveredPage: SettingsPage?
-    private static let size = NSSize(width: 884, height: 600)
+    private static let size = NSSize(width: 884, height: 624)
+    private static let navigationWidth: CGFloat = 214
 
     private var language: AppLanguage { settings.language }
 
@@ -47,21 +56,8 @@ struct SettingsView: View {
             Divider()
             VStack(spacing: 0) {
                 groupFileWarning
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        switch page {
-                        case .general: generalSettings
-                        case .updates: UpdateSettings(language: language)
-                        case .sidebar: sidebarSettings
-                        case .layout: sidebarLayout
-                        case .shortcuts: shortcutSettings
-                        case .sidebarShortcuts: sidebarShortcuts
-                        }
-                    }
-                    .padding(30)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-                .id(page)
+                ScrollView { pageContent(page) }
+                    .id(page)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
@@ -81,6 +77,34 @@ struct SettingsView: View {
         }
     }
 
+    private func pageContent(_ page: SettingsPage) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            switch page {
+            case .general:
+                heading("General")
+                generalSettings
+            case .bar:
+                heading("Switch Bar")
+                SwitchBarSettings(settings: settings, showLayout: { self.page = .layout })
+            case .rail:
+                heading("Switch Rail", shortcut: true)
+                SwitchRailSettings(settings: settings)
+            case .layout:
+                heading("Switch Bar Layout")
+                SwitchBarLayout(settings: settings)
+                Text(L10n.text("Switch Rail uses this edge when Center on screen is off.", language: language))
+                    .font(.callout).foregroundStyle(.secondary)
+            case .shortcuts:
+                heading("Shortcuts")
+                shortcutSettings.tint(Color(nsColor: settingsDetailColor))
+            case .keyGuide: keyGuide
+            case .updates: UpdateSettings(language: language)
+            }
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
     private var navigation: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 9) {
@@ -97,13 +121,13 @@ struct SettingsView: View {
             }
             .padding(.leading, 4).padding(.bottom, 16)
             ForEach(SettingsPage.allCases) { destination in
-                if destination == .updates { Divider().padding(.vertical, 7) }
+                if [.bar, .shortcuts, .updates].contains(destination) { Divider().padding(.vertical, 7) }
                 navigationItem(destination)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 22)
-        .frame(width: 214)
+        .frame(width: Self.navigationWidth)
         .background(Color(nsColor: .windowBackgroundColor).overlay(Color.primary.opacity(0.035)))
     }
 
@@ -140,12 +164,7 @@ struct SettingsView: View {
     }
 
     private func settingsRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(L10n.text(title, language: language))
-                .frame(width: 150, alignment: .leading)
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        SettingsRow(L10n.text(title, language: language), content: content)
     }
 
     private var loginSettings: some View {
@@ -215,39 +234,12 @@ struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 200)
-            }
-            Divider()
-            settingsRow("Window switcher") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
-                        get: { settings.showWindowsFromAllDesktops }, set: settings.setShowWindowsFromAllDesktops
-                    ))
-                    if settings.showWindowsFromAllDesktops {
-                        Text(L10n.text("The current desktop comes first. Windows on other desktops are grouped by desktop.", language: language))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .toggleStyle(.checkbox)
-            }
-            settingsRow("Show switcher on") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker(L10n.text("Show switcher on", language: language), selection: Binding(
-                        get: { settings.switcherDisplayMode }, set: settings.setSwitcherDisplayMode
-                    )) {
-                        ForEach(SwitcherDisplayMode.allCases) { mode in
-                            Text(mode.title(language)).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 200)
-                    if let caption = settings.switcherDisplayMode.caption(language) {
-                        Text(caption).foregroundStyle(.secondary)
-                    }
-                }
+                .frame(width: 200, alignment: .leading)
             }
             Divider()
             permissionSettings
+            Divider()
+            settingsRow("Feedback") { ReportBugButton(language: language) }
         }
     }
 
@@ -298,7 +290,7 @@ struct SettingsView: View {
                             _ = shortcuts.restart()
                         }
                         .disabled(!windowService.hasAccessibility)
-                        Button(L10n.text("Show Window Switcher", language: language)) {
+                        Button(L10n.text("Show Switch Rail", language: language)) {
                             _ = shortcuts.beginManualSearch()
                         }
                         .disabled(!shortcuts.isRunning || !hasWindows)
@@ -351,113 +343,6 @@ struct SettingsView: View {
         }
     }
 
-    private var viewSettings: some View {
-        Group {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
-                GridRow {
-                    Color.clear.frame(width: 150, height: 1)
-                    Text(L10n.text("At the edge", language: language)).bold()
-                    Text(L10n.text("Quick switch", language: language)).bold()
-                }
-                if #available(macOS 14.0, *) {
-                    GridRow {
-                        Text(L10n.text("Previews", language: language))
-                        previewPicker("Sidebar previews", selection: Binding(
-                            get: { settings.sidebarPreviewMode }, set: settings.setSidebarPreviewMode
-                        ))
-                        previewPicker("Switcher previews", selection: Binding(
-                            get: { settings.switcherPreviewMode }, set: settings.setSwitcherPreviewMode
-                        ))
-                    }
-                }
-                GridRow {
-                    Text(L10n.text("Window order", language: language))
-                    orderPicker("Sidebar order", selection: Binding(
-                        get: { settings.sidebarUsesSavedOrder }, set: settings.setSidebarUsesSavedOrder
-                    ))
-                    orderPicker("Switcher order", selection: Binding(
-                        get: { settings.switcherUsesSidebarOrder }, set: settings.setSwitcherUsesSidebarOrder
-                    ))
-                }
-                GridRow {
-                    Text(L10n.text("Show app names", language: language))
-                    viewToggle("Show app names", in: "Sidebar", isOn: Binding(
-                        get: { settings.sidebarShowsAppNames }, set: settings.setSidebarShowsAppNames
-                    ))
-                    .disabled(settings.sidebarItemDisplayMode == .icon)
-                    .help(L10n.text("Choose Icons and titles in Sidebar layout to show app names at the edge.", language: language))
-                    viewToggle("Show app names", in: "Window switcher", isOn: Binding(
-                        get: { settings.switcherShowsAppNames }, set: settings.setSwitcherShowsAppNames
-                    ))
-                }
-                GridRow {
-                    Text(L10n.text("Show pin icons", language: language))
-                    viewToggle("Show pin icons", in: "Sidebar", isOn: Binding(
-                        get: { settings.sidebarShowsPins }, set: settings.setSidebarShowsPins
-                    ))
-                    viewToggle("Show pin icons", in: "Window switcher", isOn: Binding(
-                        get: { settings.switcherShowsPins }, set: settings.setSwitcherShowsPins
-                    ))
-                }
-                GridRow(alignment: .top) {
-                    Text(L10n.text("Groups", language: language))
-                    viewToggle("Enable groups", in: "Sidebar", isOn: Binding(
-                        get: { settings.sidebarGroupsEnabled }, set: settings.setSidebarGroupsEnabled
-                    ))
-                    VStack(alignment: .leading, spacing: 8) {
-                        viewToggle("Enable groups", in: "Window switcher", isOn: Binding(
-                            get: { settings.switcherGroupsEnabled }, set: settings.setSwitcherGroupsEnabled
-                        ))
-                        if settings.switcherGroupsEnabled {
-                            Toggle(L10n.text("Start in group mode", language: language), isOn: Binding(
-                                get: { settings.startsInGroupMode }, set: settings.setStartsInGroupMode
-                            )).toggleStyle(.checkbox)
-                        }
-                    }
-                }
-            }
-            if #available(macOS 14.0, *) {
-                if settings.sidebarPreviewMode != .off || settings.switcherPreviewMode != .off {
-                    ScreenRecordingAccess(language: language)
-                }
-            } else {
-                Text(L10n.text("Window previews require macOS 14 or later.", language: language))
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func orderPicker(_ title: String, selection: Binding<Bool>) -> some View {
-        Picker(L10n.text(title, language: language), selection: selection) {
-            Text(L10n.text("Most recent first", language: language)).tag(false)
-            Text(L10n.text("Saved order", language: language)).tag(true)
-        }
-        .labelsHidden()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(L10n.text("The sidebar keeps your groups and pins. Choose a separate order and preview style while switching.", language: language))
-    }
-
-    private func viewToggle(_ label: String, in view: String, isOn: Binding<Bool>) -> some View {
-        let title = L10n.text(label, language: language)
-        let context = L10n.text(view, language: language)
-        return Toggle(title, isOn: isOn)
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .labelsHidden()
-            .accessibilityLabel(Text("\(context), \(title)"))
-    }
-
-    private func previewPicker(_ title: String, selection: Binding<WindowPreviewMode>) -> some View {
-        Picker(L10n.text(title, language: language), selection: selection) {
-            ForEach(WindowPreviewMode.allCases, id: \.self) { mode in
-                Text(mode.title(language)).tag(mode)
-            }
-        }
-        .labelsHidden()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(L10n.text("Snapshot captures a window once when it appears in the list. Live refreshes it while it’s visible.", language: language))
-    }
-
     private func heading(_ key: String, shortcut: Bool = false) -> some View {
         HStack(spacing: 10) {
             Text(L10n.text(key, language: language))
@@ -477,189 +362,47 @@ struct SettingsView: View {
             .fixedSize()
     }
 
-    private func widthControl(_ label: String, value: Binding<Double>, range: ClosedRange<Double>,
-                              reset: Double, unit: String) -> some View {
-        settingsRow(label) {
-            HStack(spacing: 12) {
-                SidebarWidthSlider(value: value, language: language, range: range, label: label)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 28)
-                Text(verbatim: "\(Int(value.wrappedValue))\(unit)")
-                    .monospacedDigit().frame(minWidth: 48, alignment: .trailing)
-                Button {
-                    value.wrappedValue = reset
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                }
-                .help(L10n.text("Restore defaults", language: language))
-                .accessibilityLabel(L10n.text("Restore defaults", language: language) + " · " + L10n.text(label, language: language))
-            }
-        }
-    }
-
-    private var sidebarSettings: some View {
-        Group {
-            heading("Quick switch", shortcut: true)
-            GroupBox {
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        widthControl("Switcher width",
-                                     value: Binding(get: { settings.switcherWidthPercent }, set: settings.setSwitcherWidthPercent),
-                                     range: AppSettings.switcherWidthRange, reset: AppSettings.defaultSwitcherWidthPercent, unit: "%")
-                        Text(L10n.text("Width of the usable area on each display.", language: language))
-                            .font(.callout).foregroundStyle(.secondary).padding(.leading, 166)
-                    }
-                    Divider()
-                    settingsRow("Sidebar zoom") {
-                        Picker(L10n.text("Sidebar zoom", language: language), selection: Binding(
-                            get: { settings.keyboardScale }, set: settings.setKeyboardScale
-                        )) {
-                            ForEach(AppSettings.keyboardScales, id: \.self) { scale in
-                                Text("\(Int(scale * 100))%").tag(scale)
-                            }
-                        }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 255)
-                    }
-                    Toggle(L10n.text("Center the sidebar on screen", language: language), isOn: Binding(
-                        get: { settings.centerKeyboardSidebar }, set: settings.setCenterKeyboardSidebar
-                    )).toggleStyle(.checkbox).padding(.leading, 166)
-                }.padding(10)
-            }
-            settingsRow("Sidebar") {
-                Picker(L10n.text("Sidebar", language: language), selection: Binding(
-                    get: { settings.sidebarMode }, set: settings.setSidebarMode
-                )) {
-                    ForEach(SidebarVisibilityMode.allCases) { mode in
-                        Text(mode.title(language)).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            Divider()
-            viewSettings
-        }
-    }
-
-    private func positionChoice(_ position: SidebarPosition) -> some View {
-        let selected = settings.sidebarPosition == position
-        let edge: Alignment = position == .bottom ? .bottom : (position == .left ? .leading : .trailing)
-        return Button {
-            settings.setSidebarPosition(position)
-        } label: {
-            VStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(.primary.opacity(0.06))
-                    .frame(width: 86, height: 54)
-                    .overlay(alignment: edge) {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(selected ? Color(nsColor: appAccentColor) : Color.secondary)
-                            .frame(width: position == .bottom ? 76 : 18, height: position == .bottom ? 12 : 44)
-                            .padding(5)
-                    }
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.4)))
-                Text(position.title(language)).fontWeight(selected ? .semibold : .regular)
-            }
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Color(nsColor: appAccentColor).opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(selected ? Color(nsColor: appAccentColor) : Color.secondary.opacity(0.24), lineWidth: selected ? 2 : 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(position.title(language))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var sidebarLayout: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            heading("Sidebar layout")
-            Text(L10n.text("Sidebar position", language: language)).fontWeight(.medium)
-            HStack(spacing: 14) {
-                ForEach(SidebarPosition.allCases) { position in positionChoice(position) }
-            }
-            Divider()
-            if settings.sidebarPosition != .bottom {
-                settingsRow("Vertical alignment") {
-                    Picker(L10n.text("Vertical alignment", language: language), selection: Binding(
-                        get: { settings.sidebarVerticalAlignment }, set: settings.setSidebarVerticalAlignment
-                    )) {
-                        ForEach(SidebarVerticalAlignment.allCases) { alignment in
-                            Text(alignment.title(language)).tag(alignment)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-            }
-            settingsRow("Display") {
-                Picker(L10n.text("Display", language: language), selection: Binding(
-                    get: { settings.sidebarItemDisplayMode }, set: settings.setSidebarItemDisplayMode
-                )) {
-                    ForEach(SidebarItemDisplayMode.allCases) { mode in
-                        Text(mode.title(language)).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            if settings.sidebarPosition != .bottom {
-                widthControl("Sidebar width", value: Binding(get: { settings.sidebarWidth }, set: settings.setSidebarWidth),
-                             range: AppSettings.sidebarWidthRange, reset: AppSettings.defaultSidebarWidth, unit: " pt")
-                    .disabled(settings.sidebarItemDisplayMode == .icon)
-            }
-            if settings.sidebarGroupsEnabled {
-                settingsRow("Groups") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(L10n.text("Show Ungrouped (hidden when empty)", language: language), isOn: Binding(
-                            get: { settings.showUngrouped }, set: settings.setShowUngrouped
-                        ))
-                        Toggle(L10n.text("Show New Group button", language: language), isOn: Binding(
-                            get: { settings.showCreateGroup }, set: settings.setShowCreateGroup
-                        ))
-                    }
-                    .toggleStyle(.checkbox)
-                }
-            }
-        }
-    }
-
     private var shortcutSettings: some View {
         Group {
-            Text(L10n.text("Click a shortcut to record. Esc cancels; Shift switches backward.", language: language))
+            Text(L10n.text("Click a shortcut to record. Esc cancels. Shift reverses direction.", language: language))
                 .foregroundStyle(.secondary)
-            ForEach(ShortcutTarget.allCases, id: \.self) { target in
-                settingsRow(target.title) {
-                    if target == .search {
-                        searchShortcutSettings
-                    } else {
-                        HStack {
-                            shortcutButton(target: target)
-                                .disabled(target == .groupMode && !settings.switcherGroupsEnabled)
-                            if target == .groupMode, settings.groupModeShortcut != nil {
-                                Button {
-                                    shortcuts.cancelRecording()
-                                    settings.resetGroupModeShortcut()
-                                } label: {
-                                    Image(systemName: "arrow.counterclockwise")
+            GroupBox {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(ShortcutTarget.allCases, id: \.self) { target in
+                        settingsRow(target.title) {
+                            HStack {
+                                shortcutButton(target: target)
+                                    .disabled(target == .groupMode && !settings.switcherGroupsEnabled)
+                                if target == .groupMode, settings.groupModeShortcut != nil {
+                                    Button {
+                                        shortcuts.cancelRecording()
+                                        settings.resetGroupModeShortcut()
+                                    } label: {
+                                        Image(systemName: "arrow.counterclockwise")
+                                    }
+                                    .help(L10n.text("Restore defaults", language: language))
+                                    .accessibilityLabel(L10n.text("Restore defaults", language: language))
                                 }
-                                .help(L10n.text("Restore defaults", language: language))
-                                .accessibilityLabel(L10n.text("Restore defaults", language: language))
                             }
                         }
                     }
+                    if let error = shortcuts.recordingErrorKey {
+                        Text(L10n.text(error, language: language)).foregroundStyle(.red)
+                    }
+                    Divider()
+                    Button(L10n.text("Restore defaults", language: language)) {
+                        shortcuts.cancelRecording()
+                        settings.resetShortcuts()
+                    }
                 }
+                .padding(10)
             }
-            if let error = shortcuts.recordingErrorKey {
-                Text(L10n.text(error, language: language)).foregroundStyle(.red)
+            Button {
+                page = .keyGuide
+            } label: {
+                Label(L10n.text("Key Guide", language: language), systemImage: "command")
             }
-            Button(L10n.text("Restore defaults", language: language)) {
-                shortcuts.cancelRecording()
-                settings.resetShortcuts()
-            }
-            Divider()
-            Text(L10n.format("Press %@, keep holding the modifier, then press P to pin, M to minimize, or ? for help.",
-                             settings.allWindowsShortcut.display, language: language))
+            .buttonStyle(.link)
         }
     }
 
@@ -682,11 +425,12 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var sidebarShortcuts: some View {
+    private var keyGuide: some View {
         let sections = SidebarKeyboardController.commandGroups(bottom: settings.sidebarPosition == .bottom)
         return VStack(alignment: .leading, spacing: 14) {
-            heading("Sidebar shortcuts", shortcut: true)
-            Text(L10n.text("Press Return while holding the switch shortcut to keep the sidebar open. Press ? for commands.", language: language))
+            heading("Key Guide", shortcut: true)
+            Text(L10n.format("Press Return before releasing %@ to keep Switch Bar open.",
+                             settings.allWindowsShortcut.modifierDisplay, language: language))
                 .foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 30) {
                 ForEach([sections.prefix(2), sections.dropFirst(2)], id: \.startIndex) { column in
@@ -696,35 +440,6 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }.padding(.top, 6)
-        }
-    }
-
-    private var searchShortcutSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                shortcutButton(target: .search)
-                    .disabled(!settings.searchShortcutEnabled)
-                Toggle(L10n.text("Open the switcher with a shortcut to search", language: language), isOn: Binding(
-                    get: { settings.searchShortcutEnabled },
-                    set: { enabled in
-                        shortcuts.cancelRecording()
-                        settings.setSearchShortcutEnabled(enabled)
-                    }
-                ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
-            }
-            if settings.searchShortcutEnabled {
-                if settings.searchShortcutHasConflict {
-                    Text(L10n.text("Shortcuts must be different.", language: language))
-                        .foregroundStyle(.red)
-                } else {
-                    Text(L10n.format("Press %@, type to filter, then press Return to switch. Esc cancels.",
-                                     settings.searchShortcut.display, language: language))
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
@@ -760,10 +475,37 @@ struct SettingsView: View {
         func sliders(in view: NSView) -> [NSSlider] {
             (view as? NSSlider).map { [$0] } ?? view.subviews.flatMap { sliders(in: $0) }
         }
+        let proofPath = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"]
+        func export(_ host: NSView, name: String) -> Bool {
+            guard let path = proofPath, path.hasPrefix("/") else { return true }
+            let directory = URL(fileURLWithPath: path, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                host.wantsLayer = true
+                try PanelSmokeCheck.exportView(host, to: directory, name: "settings-\(name)")
+                return true
+            } catch {
+                NSLog("Settings export failed: %@", String(describing: error))
+                return false
+            }
+        }
+        func fits(_ view: Self, _ page: SettingsPage) -> Bool {
+            // Measure the actual document, including padding. ScrollView itself always fits.
+            let document = NSHostingView(rootView: view.pageContent(page)
+                .font(.system(size: 13))
+                .frame(width: Self.size.width - Self.navigationWidth - 1)
+                .fixedSize(horizontal: false, vertical: true))
+            let height = document.fittingSize.height
+            NSLog("Settings %@ %@ needs %.0f of %.0f pt", page.rawValue, settings.language.rawValue, height, Self.size.height)
+            return height > 0 && height <= Self.size.height
+        }
+        settings.setLanguage(.en)
         for page in SettingsPage.allCases {
             NSLog("Checking settings page %@", page.rawValue)
             for position in SidebarPosition.allCases {
                 settings.setSidebarPosition(position)
+                settings.setSidebarItemDisplayMode(position == .left ? .icon : .iconAndTitle)
+                settings.setSidebarGroupsEnabled(position != .left)
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)
@@ -771,32 +513,57 @@ struct SettingsView: View {
                 host.frame = NSRect(origin: .zero, size: Self.size)
                 host.layoutSubtreeIfNeeded()
                 let controls = sliders(in: host)
-                if position == .right, [.sidebar, .layout, .shortcuts, .sidebarShortcuts].contains(page),
-                   let path = ProcessInfo.processInfo.environment["SWITCHRAIL_SIDEBAR_PROOFS"], path.hasPrefix("/") {
-                    let directory = URL(fileURLWithPath: path, isDirectory: true)
-                    do {
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                        host.wantsLayer = true
-                        try PanelSmokeCheck.exportView(host, to: directory, name: "settings-\(page.rawValue)")
-                    } catch {
-                        NSLog("Settings export failed: %@", String(describing: error))
-                        return false
-                    }
+                if position == .right {
+                    guard export(host, name: page.rawValue) else { return false }
+                    if page != .updates && page != .general && !fits(view, page) { return false }
+                } else if position == .bottom && [.layout, .keyGuide].contains(page) {
+                    guard export(host, name: page.rawValue + "-bottom") else { return false }
                 }
-                func hasSlider(_ range: ClosedRange<Double>, _ value: Double) -> Bool {
+                if position == .left && [.bar, .layout].contains(page) {
+                    guard export(host, name: page.rawValue + "-icons") else { return false }
+                }
+                func hasSlider(_ range: ClosedRange<Double>, _ value: Double, label: String, enabled: Bool = true) -> Bool {
                     controls.count == 1 && controls.contains {
                         $0.minValue == range.lowerBound && $0.maxValue == range.upperBound
                             && $0.doubleValue == value && $0.frame.width > 100
+                            && $0.isEnabled == enabled && $0.accessibilityLabel() == label
                     }
                 }
                 switch page {
-                case .sidebar:
-                    guard hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent) else { return false }
+                case .rail:
+                    guard hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent,
+                                    label: "Switch Rail width") else { return false }
                 case .layout where position != .bottom:
-                    guard hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth) else { return false }
+                    guard hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth,
+                                    label: "Switch Bar width", enabled: settings.sidebarItemDisplayMode != .icon) else { return false }
                 default:
                     guard controls.isEmpty else { return false }
                 }
+            }
+        }
+        // Include the Screen Recording explanation and all group options at the same time.
+        settings.setSidebarPosition(.left)
+        settings.setSidebarItemDisplayMode(.iconAndTitle)
+        settings.setSidebarGroupsEnabled(true)
+        settings.setSidebarVerticalAlignment(.center)
+        settings.setSidebarPreviewMode(.snapshot)
+        settings.setSwitcherPreviewMode(.live)
+        settings.setShowWindowsFromAllDesktops(true)
+        settings.setSwitcherDisplayMode(.focusedDisplay)
+        for language in AppLanguage.allCases where language != .system {
+            settings.setLanguage(language)
+            for page in [SettingsPage.bar, .rail, .layout, .keyGuide] {
+                var view = Self(settings: settings, windowService: service, groupStore: groups,
+                                shortcuts: shortcuts, launchAtLogin: launchAtLogin)
+                view._page = State(initialValue: page)
+                if language == .en, proofPath != nil {
+                    let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+                    host.appearance = NSAppearance(named: .darkAqua)
+                    host.frame = NSRect(origin: .zero, size: Self.size)
+                    host.layoutSubtreeIfNeeded()
+                    guard export(host, name: page.rawValue + "-dark") else { return false }
+                }
+                guard fits(view, page) else { return false }
             }
         }
         return true
@@ -865,56 +632,11 @@ private struct UpdateSettings: View {
     }
 }
 
-private struct ScreenRecordingAccess: View {
-    let language: AppLanguage
-    @State private var granted = false
-    @State private var requestedAccess = false
-    @State private var failedToOpen = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L10n.text("Screen Recording", language: language)).fontWeight(.medium)
-                Text(L10n.text(granted ? "Granted" : "Not granted", language: language))
-                    .foregroundStyle(.secondary)
-            }
-            if requestedAccess {
-                Text(L10n.text("If previews still show app icons after granting access, quit and reopen Switchrail.", language: language))
-                    .foregroundStyle(.secondary)
-            } else if !granted {
-                Text(L10n.text("Allow Screen Recording for previews. Until then, you’ll see app icons.", language: language))
-            }
-            HStack {
-                if !granted {
-                    Button(L10n.text("Request access", language: language)) {
-                        requestedAccess = true
-                        granted = CGRequestScreenCaptureAccess()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                Button(L10n.text("Open System Settings", language: language)) {
-                    let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                    failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
-                    requestedAccess = !failedToOpen
-                }
-            }
-            if failedToOpen {
-                Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
-            }
-        }
-        .help(L10n.text("Previews stay in memory on this Mac. OpenContexts never saves or uploads them.", language: language))
-        .onAppear { granted = CGPreflightScreenCaptureAccess() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            granted = CGPreflightScreenCaptureAccess()
-        }
-    }
-}
-
 struct SidebarWidthSlider: NSViewRepresentable {
     @Binding var value: Double
     var language: AppLanguage
     var range = AppSettings.sidebarWidthRange
-    var label = "Sidebar width"
+    var label = "Switch Bar width"
 
     func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
 
@@ -953,11 +675,11 @@ struct SidebarWidthSlider: NSViewRepresentable {
             let knob = knobRect(flipped: flipped)
             let track = NSRect(x: rect.minX + knob.width / 2, y: knob.midY - 4,
                                width: max(0, rect.width - knob.width), height: 8)
-            appAccentColor.withAlphaComponent(isEnabled ? 0.18 : 0.08).setFill()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 0.18 : 0.08).setFill()
             NSBezierPath(roundedRect: track, xRadius: 4, yRadius: 4).fill()
             let filled = NSRect(x: track.minX, y: track.minY,
                                 width: min(max(0, knob.midX - track.minX), track.width), height: track.height)
-            appAccentColor.withAlphaComponent(isEnabled ? 1 : 0.3).setFill()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 1 : 0.3).setFill()
             NSBezierPath(roundedRect: filled, xRadius: 4, yRadius: 4).fill()
         }
 
@@ -965,7 +687,7 @@ struct SidebarWidthSlider: NSViewRepresentable {
             let knob = NSBezierPath(ovalIn: NSRect(x: knobRect.midX - 8, y: knobRect.midY - 8, width: 16, height: 16))
             NSColor.windowBackgroundColor.setFill()
             knob.fill()
-            appAccentColor.withAlphaComponent(isEnabled ? 1 : 0.3).setStroke()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 1 : 0.3).setStroke()
             knob.lineWidth = 2
             knob.stroke()
         }
@@ -977,7 +699,7 @@ struct SidebarWidthSlider: NSViewRepresentable {
         let coordinator = view.makeCoordinator()
         let slider = view.makeControl(coordinator: coordinator)
         guard slider.isContinuous, slider.numberOfTickMarks == 0,
-              slider.accessibilityLabel() == "侧边栏宽度" else { return false }
+              slider.accessibilityLabel() == "Switch Bar 宽度" else { return false }
         for value in [94.0, 188.4, 376.0] {
             slider.doubleValue = value
             guard slider.sendAction(slider.action, to: slider.target), width == value.rounded() else { return false }

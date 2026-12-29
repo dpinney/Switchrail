@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-29
+
+### Changed
+
+- **Switch Bar** is the window list at the screen edge. **Switch Rail** opens with ⌘Tab. Each now has its own Settings pane for order, previews, app names, pins and groups.
+- Adjust ⌘Tab width, zoom, centering, displays and desktops in **Switch Rail**. Use **Layout** for Switch Bar width, position, alignment and titles. The illustrated choices show the result before you click.
+- Settings has 24 more points of height. **Key Guide** follows the current layout.
+- The global search shortcut has been removed. Press **S** or **/** in Switch Rail to filter windows. The old key combination is free to use elsewhere.
+- **General → Report a bug on GitHub** opens the Switchrail issue form when the project accepts issues.
+
+### 更新
+
+- 屏幕边缘的 **Switch Bar** 和用 ⌘Tab 打开的 **Switch Rail** 各有独立设置。可分别调整窗口顺序、预览、应用名称、固定图标和分组。
+- 在 **Switch Rail** 中调整 ⌘Tab 的宽度、缩放、居中、显示器和桌面。在「布局」中调整 Switch Bar 的宽度，并预览位置、对齐方式和显示内容。
+- 设置窗口增高了 24 点。「按键指南」会根据当前布局显示方向键。
+- 已移除全局搜索快捷键。在 Switch Rail 中按 **S** 或 **/** 仍可筛选窗口。原快捷键可重新分配。
+- 项目启用 GitHub Issues 后，可从「通用 → 在 GitHub 上报告问题」打开 Switchrail 的问题表单。
+
 ## [1.0.2] - 2026-12-28
 
 ### Changed
