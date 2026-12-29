@@ -12,6 +12,8 @@ enum PanelSmokeCheck {
         guard WindowService.focusSelfCheck() else { return fail("focused window changes were not published") }
         guard WindowService.closingSelfCheck() else { return fail("window close affected another window") }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }
+        NSLog("Checking Shrink Active Window with ordinary AppKit windows")
+        guard checkWindowShrink(on: screen) else { return fail("window shrink, minimum size or focus isolation") }
         NSLog("Checking shortcut presentation")
         if let reason = AppController.shortcutPresentationFailure() { return fail(reason) }
         guard SidebarWidthSlider.selfCheck() else { return fail("sidebar width slider mismatch") }
@@ -883,6 +885,34 @@ enum PanelSmokeCheck {
     private static func naturalHeightIsValid(_ sidebar: SidebarPanel, in area: NSRect) -> Bool {
         abs(sidebar.frame.height - min(sidebar.smokeNaturalContentHeight, area.height)) < 1
             && abs(sidebar.frame.midY - area.midY) < 1
+    }
+
+    private static func checkWindowShrink(on screen: NSScreen) -> Bool {
+        let bounds = screen.visibleFrame
+        let start = CGRect(x: floor(bounds.midX - 300), y: floor(bounds.midY - 200), width: 600, height: 400)
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+        for w in [other, window] {
+            w.isReleasedWhenClosed = false
+            w.setFrame(start, display: true)
+            w.orderFront(nil)
+        }
+        defer { window.close(); other.close() }
+        let untouched = other.frame
+        guard !WindowCommand.shrink(other) else { return false }
+        window.minSize = CGSize(width: 470, height: 260)
+        for size in [CGSize(width: 540, height: 360), CGSize(width: 486, height: 324),
+                     CGSize(width: 470, height: 292), CGSize(width: 470, height: 263),
+                     CGSize(width: 470, height: 260), CGSize(width: 470, height: 260)] {
+            guard WindowCommand.shrink(window), other.frame == untouched,
+                  window.frame.size == size, abs(window.frame.midX - start.midX) <= 1,
+                  abs(window.frame.midY - start.midY) <= 1, bounds.contains(window.frame) else {
+                NSLog("Expected %@ around %@, got %@", NSStringFromSize(size), NSStringFromRect(start),
+                      NSStringFromRect(window.frame))
+                return false
+            }
+        }
+        return true
     }
 
     private static func fail(_ message: String) -> Bool {

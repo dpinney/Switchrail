@@ -117,6 +117,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         sidebarKeyboard.startSearch = { [weak self] in self?.shortcuts.beginManualSearch() ?? false }
+        shortcuts.activeWindowOwner = { [weak self] in
+            guard let self, self.canShrinkWindow,
+                  let app = NSWorkspace.shared.frontmostApplication, !app.isHidden, !app.isTerminated,
+                  app.activationPolicy == .regular || app.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            else { return nil }
+            return app.processIdentifier
+        }
         shortcuts.editingState = { [weak self] in
             guard let self, self.session != nil else { return .idle }
             if self.sidebars.values.contains(where: { $0.isSwitching && $0.isEditingMenu }) { return .menu }
@@ -126,6 +133,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shortcuts.canDismissSidebar = { [weak self] in
             self?.sidebars.values.contains(where: { $0.canDismissShortcut }) == true
         }
+    }
+
+    private var canShrinkWindow: Bool {
+        session == nil && sidebarKeyboard.panel == nil && NSApp.modalWindow == nil
+            && shortcuts.recordingTarget == nil && NSEvent.pressedMouseButtons == 0
+            && !sidebars.values.contains(where: { $0.isEditingMenu || $0.isEditingDrag })
     }
 
     private func observeState() {
@@ -379,8 +392,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func applyShortcutSettings() {
         shortcuts.bottomBar = settings.sidebarPosition == .bottom
         shortcuts.configure(allWindows: settings.allWindowsShortcut, currentApp: settings.currentAppShortcut,
-                            search: settings.activeSearchShortcut,
-                            groupMode: settings.groupModeShortcut, switcherGroupsEnabled: settings.switcherGroupsEnabled)
+                            groupMode: settings.groupModeShortcut, switcherGroupsEnabled: settings.switcherGroupsEnabled,
+                            shrink: settings.shrinkActiveWindowShortcut)
     }
 
     private var switcherOrder: [String]? {
@@ -420,11 +433,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A deferred key event can arrive after a mouse click finished switching.
         // In that case the click's in-flight activation must be left alone.
         switch action {
-        case .begin, .beginSearch, .dismissSidebar: break
+        case .shrinkActiveWindow, .begin, .beginSearch, .dismissSidebar: break
         default: guard session != nil else { return }
         }
-        windowService.cancelActivation()
+        if case .shrinkActiveWindow = action {
+            guard canShrinkWindow else { return }
+        } else {
+            windowService.cancelActivation()
+        }
         switch action {
+        case .shrinkActiveWindow(let owner):
+            windowService.shrinkActiveWindow(owner: owner)
         case .keepOpen:
             focusCommands()
         case .startFiltering:
@@ -693,16 +712,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(withTitle: L10n.text(title, language: settings.language),
                          action: action, keyEquivalent: "").target = self
         }
-        addAction("Show Window Switcher", #selector(showWindowSwitcher))
-        addAction("Focus Sidebar", #selector(focusSidebar))
+        addAction("Show Switch Rail", #selector(showWindowSwitcher))
+        addAction("Focus Switch Bar", #selector(focusSidebar))
         menu.addItem(.separator())
         addAction("Restart Shortcuts", #selector(restartShortcuts))
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
         addAction("Check for Updates…", #selector(checkForUpdates))
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
                      action: #selector(showBuilds), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L10n.text("Accessibility Settings…", language: settings.language), action: #selector(requestAccessibility), keyEquivalent: "")
-            .target = self
+        menu.addItem(withTitle: L10n.text(AccessibilitySettings.paneTitle, language: settings.language) + "…",
+                     action: #selector(requestAccessibility), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: L10n.text("Quit OpenContexts", language: settings.language), action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu

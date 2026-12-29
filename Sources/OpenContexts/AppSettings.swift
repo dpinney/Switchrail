@@ -116,9 +116,8 @@ final class AppSettings: ObservableObject {
     @Published private(set) var language: AppLanguage
     @Published private(set) var allWindowsShortcut: KeyboardShortcut
     @Published private(set) var currentAppShortcut: KeyboardShortcut
-    @Published private(set) var searchShortcut: KeyboardShortcut
-    @Published private(set) var searchShortcutEnabled: Bool
     @Published private(set) var groupModeShortcut: KeyboardShortcut?
+    @Published private(set) var shrinkActiveWindowShortcut: KeyboardShortcut?
     @Published private(set) var sidebarGroupsEnabled: Bool
     @Published private(set) var switcherGroupsEnabled: Bool
     @Published private(set) var startsInGroupMode: Bool
@@ -142,10 +141,11 @@ final class AppSettings: ObservableObject {
             "sidebarMode", "sidebarPosition", "sidebarItemDisplayMode", "sidebarVerticalAlignment",
             "sidebarWidth", "sidebarPreviewMode", "switcherPreviewMode", "sidebarUsesSavedOrder",
             "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins",
-            "showUngrouped", "showCreateGroup", "language", "searchShortcutEnabled",
+            "showUngrouped", "showCreateGroup", "language",
             "sidebarGroupsEnabled", "switcherGroupsEnabled", "startsInGroupMode", "hideMenuBarIcon",
-            "showWindowsFromAllDesktops", "switcherDisplayMode"
-        ] + ShortcutTarget.allCases.map { $0.rawValue + "Shortcut" }
+            "showWindowsFromAllDesktops", "switcherDisplayMode",
+            "allWindowsShortcut", "currentAppShortcut", "groupModeShortcut"
+        ]
         if let legacy = defaults.persistentDomain(forName: source) {
             for key in keys where current[key] == nil {
                 if let value = legacy[key] { defaults.set(value, forKey: key) }
@@ -153,21 +153,6 @@ final class AppSettings: ObservableObject {
         }
         // A reset deliberately removes keys. Never restore them on the next launch.
         defaults.set(true, forKey: marker)
-    }
-
-    var searchShortcutHasConflict: Bool {
-        [allWindowsShortcut, currentAppShortcut]
-            .contains { searchShortcut.conflicts(with: $0) }
-            || groupModeShortcut?.keyCode == searchShortcut.keyCode
-    }
-
-    var activeSearchShortcut: KeyboardShortcut? {
-        searchShortcutEnabled && !searchShortcutHasConflict ? searchShortcut : nil
-    }
-
-    func setSearchShortcutEnabled(_ enabled: Bool) {
-        searchShortcutEnabled = enabled
-        defaults.set(enabled, forKey: "searchShortcutEnabled")
     }
 
     func setHideMenuBarIcon(_ hidden: Bool) {
@@ -200,8 +185,6 @@ final class AppSettings: ObservableObject {
             return shortcut
         }
         let allWindows = loadShortcut("allWindowsShortcut", fallback: .allWindows)
-        searchShortcut = loadShortcut("searchShortcut", fallback: .search)
-        searchShortcutEnabled = defaults.object(forKey: "searchShortcutEnabled") as? Bool ?? false
         hideMenuBarIcon = defaults.bool(forKey: "hideMenuBarIcon")
         let currentApp = loadShortcut("currentAppShortcut", fallback: .currentApp)
         let conflict = allWindows.conflicts(with: currentApp)
@@ -237,6 +220,15 @@ final class AppSettings: ObservableObject {
                $0.keyCode == shortcut.keyCode
            }) {
             groupModeShortcut = shortcut
+        }
+        if !defaults.bool(forKey: "shrinkActiveWindowDisabled") {
+            let shrink = loadShortcut("shrinkActiveWindowShortcut", fallback: .shrinkActiveWindow)
+            if shrink.canShrink(alongside: allWindowsShortcut, currentAppShortcut, groupMode: groupModeShortcut) {
+                shrinkActiveWindowShortcut = shrink
+            } else {
+                // Keep existing custom shortcuts. Stay off until explicitly recorded or reset.
+                defaults.set(true, forKey: "shrinkActiveWindowDisabled")
+            }
         }
     }
 
@@ -374,9 +366,8 @@ final class AppSettings: ObservableObject {
 
     @discardableResult
     func setShortcut(_ shortcut: KeyboardShortcut, target: ShortcutTarget) -> Bool {
-        let conflicts = ShortcutTarget.allCases.filter {
-            $0 != target && (searchShortcutEnabled || $0 != .search)
-        }.contains { other in
+        let conflicts = ShortcutTarget.allCases.contains { other in
+            guard other != target else { return false }
             guard let assigned = self.shortcut(for: other) else { return false }
             if target == .groupMode || other == .groupMode { return shortcut.keyCode == assigned.keyCode }
             return shortcut.conflicts(with: assigned)
@@ -386,8 +377,10 @@ final class AppSettings: ObservableObject {
         switch target {
         case .allWindows: allWindowsShortcut = shortcut
         case .currentApp: currentAppShortcut = shortcut
-        case .search: searchShortcut = shortcut
         case .groupMode: groupModeShortcut = shortcut
+        case .shrinkActiveWindow:
+            shrinkActiveWindowShortcut = shortcut
+            defaults.removeObject(forKey: "shrinkActiveWindowDisabled")
         }
         defaults.set(data, forKey: target.rawValue + "Shortcut")
         return true
@@ -397,8 +390,8 @@ final class AppSettings: ObservableObject {
         switch target {
         case .allWindows: allWindowsShortcut
         case .currentApp: currentAppShortcut
-        case .search: searchShortcut
         case .groupMode: groupModeShortcut
+        case .shrinkActiveWindow: shrinkActiveWindowShortcut
         }
     }
 
@@ -407,20 +400,29 @@ final class AppSettings: ObservableObject {
         defaults.removeObject(forKey: "groupModeShortcut")
     }
 
+    func clearShrinkShortcut() {
+        shrinkActiveWindowShortcut = nil
+        defaults.set(true, forKey: "shrinkActiveWindowDisabled")
+        defaults.removeObject(forKey: "shrinkActiveWindowShortcut")
+    }
+
     func resetShortcuts() {
         resetGroupModeShortcut()
         allWindowsShortcut = .allWindows
         currentAppShortcut = .currentApp
-        searchShortcut = .search
+        shrinkActiveWindowShortcut = .shrinkActiveWindow
+        defaults.removeObject(forKey: "shrinkActiveWindowShortcut")
+        defaults.removeObject(forKey: "shrinkActiveWindowDisabled")
         defaults.removeObject(forKey: "allWindowsShortcut")
         defaults.removeObject(forKey: "currentAppShortcut")
         defaults.removeObject(forKey: "sidebarShortcut")
         defaults.removeObject(forKey: "sidebarShortcutEnabled")
         defaults.removeObject(forKey: "searchShortcut")
+        defaults.removeObject(forKey: "searchShortcutEnabled")
     }
 
     static func selfCheck() -> Bool {
-        guard migrationSelfCheck(), searchShortcutSelfCheck() else { return false }
+        guard migrationSelfCheck(), shrinkShortcutSelfCheck() else { return false }
         let suite = "OpenContexts.self-check.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { return false }
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -573,12 +575,19 @@ final class AppSettings: ObservableObject {
         defaults.set("unsupported", forKey: "language")
         guard AppSettings(defaults: defaults).language == .system else { return false }
         let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
-        // Ignore pre-0.12 focus bindings, including a customized chord. It is
-        // available for reassignment, while other preferences keep their values.
-        defaults.set(true, forKey: "sidebarShortcutEnabled")
-        defaults.set(try? JSONEncoder().encode(custom), forKey: "sidebarShortcut")
-        guard AppSettings(defaults: defaults).setShortcut(custom, target: .search) else { return false }
-        defaults.removeObject(forKey: "searchShortcut")
+        // Retired shortcuts from earlier installs must never reserve keys.
+        for name in ["sidebarShortcut", "searchShortcut"] {
+            defaults.set(true, forKey: name + "Enabled")
+            defaults.set(try? JSONEncoder().encode(custom), forKey: name)
+        }
+        let upgraded = AppSettings(defaults: defaults)
+        guard upgraded.setShortcut(custom, target: .groupMode),
+              !upgraded.setShortcut(custom, target: .allWindows) else { return false }
+        upgraded.resetGroupModeShortcut()
+        guard upgraded.setShortcut(custom, target: .allWindows) else { return false }
+        upgraded.resetShortcuts()
+        guard defaults.object(forKey: "searchShortcut") == nil,
+              defaults.object(forKey: "searchShortcutEnabled") == nil else { return false }
         guard settings.allWindowsShortcut == .allWindows, settings.currentAppShortcut == .currentApp,
               !settings.setShortcut(.currentApp, target: .allWindows),
               settings.setShortcut(custom, target: .allWindows),
@@ -603,6 +612,37 @@ final class AppSettings: ObservableObject {
             && defaults.string(forKey: "sidebarPosition") == SidebarPosition.left.rawValue
     }
 
+    private static func shrinkShortcutSelfCheck() -> Bool {
+        let suite = "Switchrail.shrink-shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        guard settings.shrinkActiveWindowShortcut == .shrinkActiveWindow,
+              !settings.setShortcut(.allWindows, target: .shrinkActiveWindow),
+              !settings.setShortcut(.currentApp, target: .shrinkActiveWindow),
+              !settings.setShortcut(.shrinkActiveWindow, target: .allWindows),
+              settings.setShortcut(custom, target: .shrinkActiveWindow),
+              !settings.setShortcut(custom, target: .groupMode),
+              !settings.setShortcut(custom, target: .currentApp),
+              AppSettings(defaults: defaults).shrinkActiveWindowShortcut == custom else { return false }
+        settings.clearShrinkShortcut()
+        guard AppSettings(defaults: defaults).shrinkActiveWindowShortcut == nil,
+              settings.setShortcut(custom, target: .shrinkActiveWindow),
+              AppSettings(defaults: defaults).shrinkActiveWindowShortcut == custom else { return false }
+        // Prior releases allowed a custom switch or group shortcut on the new default.
+        for target in [ShortcutTarget.allWindows, .currentApp, .groupMode] {
+            settings.resetShortcuts()
+            defaults.set(try? JSONEncoder().encode(KeyboardShortcut.shrinkActiveWindow),
+                         forKey: target.rawValue + "Shortcut")
+            let upgraded = AppSettings(defaults: defaults)
+            guard upgraded.shortcut(for: target) == .shrinkActiveWindow,
+                  upgraded.shrinkActiveWindowShortcut == nil else { return false }
+        }
+        settings.resetShortcuts()
+        return AppSettings(defaults: defaults).shrinkActiveWindowShortcut == .shrinkActiveWindow
+    }
+
     private static func migrationSelfCheck() -> Bool {
         let destination = "Switchrail.migration-check.\(UUID().uuidString)"
         let source = destination + ".legacy"
@@ -618,6 +658,7 @@ final class AppSettings: ObservableObject {
         }
         defaults.setPersistentDomain([
             "sidebarWidth": 220.0, "sidebarShortcutEnabled": false, "allWindowsShortcut": data,
+            "searchShortcut": data, "searchShortcutEnabled": true,
             "showUngrouped": true, "unrelated": "legacy"
         ], forName: source)
         defaults.set(false, forKey: "showUngrouped")
@@ -626,6 +667,8 @@ final class AppSettings: ObservableObject {
         let settings = AppSettings(defaults: defaults)
         guard settings.sidebarWidth == 220,
               settings.allWindowsShortcut == shortcut, !settings.showUngrouped,
+              defaults.object(forKey: "searchShortcut") == nil,
+              defaults.object(forKey: "searchShortcutEnabled") == nil,
               defaults.persistentDomain(forName: destination)?["unrelated"] == nil,
               defaults.string(forKey: "existing") == "keep",
               defaults.persistentDomain(forName: source)?["allWindowsShortcut"] as? Data == data else { return false }
@@ -641,54 +684,5 @@ final class AppSettings: ObservableObject {
         defaults.setPersistentDomain(["sidebarWidth": 230.0], forName: source)
         migrate()
         return defaults.persistentDomain(forName: destination)?["sidebarWidth"] == nil
-    }
-
-    private static func searchShortcutSelfCheck() -> Bool {
-        let suite = "OpenContexts.search-shortcut-check.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else { return false }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        func check(_ passed: Bool, _ message: String) -> Bool {
-            if !passed {
-                FileHandle.standardError.write(Data("AppSettings.selfCheck assertion failed: \(message)\n".utf8))
-            }
-            return passed
-        }
-        let settings = AppSettings(defaults: defaults)
-        guard check(!settings.searchShortcutEnabled && settings.searchShortcut == .search
-                  && settings.activeSearchShortcut == nil, "search must default to disabled") else { return false }
-        settings.setSearchShortcutEnabled(true)
-        guard check(AppSettings(defaults: defaults).searchShortcutEnabled
-                  && settings.activeSearchShortcut == .search, "enabled search must persist and become active") else { return false }
-        let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
-        guard check(settings.setShortcut(custom, target: .search)
-                  && AppSettings(defaults: defaults).searchShortcut == custom, "custom search shortcut must persist") else { return false }
-        settings.setSearchShortcutEnabled(false)
-        guard check(settings.activeSearchShortcut == nil && AppSettings(defaults: defaults).searchShortcut == custom,
-                    "disabling must preserve custom shortcut") else { return false }
-        settings.setSearchShortcutEnabled(true)
-        guard check(settings.activeSearchShortcut == custom, "reenabling must restore custom shortcut") else { return false }
-        settings.resetShortcuts()
-        guard check(settings.searchShortcut == .search && settings.searchShortcutEnabled
-                  && AppSettings(defaults: defaults).activeSearchShortcut == .search
-                  && defaults.object(forKey: "searchShortcut") == nil, "reset must restore shortcut and preserve enabled state") else { return false }
-        settings.setSearchShortcutEnabled(false)
-        settings.resetShortcuts()
-        guard check(!AppSettings(defaults: defaults).searchShortcutEnabled,
-                    "reset must preserve disabled state"),
-              check(settings.setShortcut(.search, target: .allWindows),
-                    "disabled search must not reserve Option-Space") else { return false }
-        settings.setSearchShortcutEnabled(true)
-        guard check(settings.searchShortcutHasConflict && settings.activeSearchShortcut == nil
-                  && AppSettings(defaults: defaults).activeSearchShortcut == nil,
-                    "enabling conflicting search must expose conflict and stay inactive"),
-              check(settings.setShortcut(.allWindows, target: .allWindows)
-                  && !settings.searchShortcutHasConflict && settings.activeSearchShortcut == .search,
-                    "resolving conflict must activate search"),
-              check(!settings.setShortcut(.search, target: .currentApp), "enabled search must reserve its shortcut"),
-              check(!settings.setShortcut(.currentApp, target: .search),
-                    "search must reject other active shortcuts"),
-              check(!settings.setShortcut(KeyboardShortcut(keyCode: 49, modifiers: [], keyLabel: "Space"),
-                                          target: .groupMode), "group mode must not reuse the search key") else { return false }
-        return true
     }
 }
