@@ -65,7 +65,6 @@ struct LayoutChoice: View {
     let selected: Bool
     let choose: () -> Void
     @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     init(_ title: String, diagram: Diagram, selected: Bool, choose: @escaping () -> Void) {
@@ -76,7 +75,7 @@ struct LayoutChoice: View {
     }
 
     private var ink: Color {
-        selected ? (scheme == .dark ? Color(red: 1, green: 0.52, blue: 0.37) : Color(nsColor: appAccentColor)) : .secondary
+        selected ? Color(nsColor: settingsDetailColor) : .secondary
     }
 
     var body: some View {
@@ -106,7 +105,7 @@ struct LayoutChoice: View {
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
     @ViewBuilder private var illustration: some View {

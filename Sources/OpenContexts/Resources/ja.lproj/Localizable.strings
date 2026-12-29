@@ -189,7 +189,7 @@
 "Toggle group mode" = "グループモード切替";
 "Filter windows" = "ウインドウを絞り込む";
 "Key Guide" = "キー操作ガイド";
-"In Switch Rail, press Return before releasing the modifier to keep Switch Bar open." = "Switch Rail で修飾キーを離す前に Return を押すと、Switch Bar が開いたままになります。";
+"Press Return before releasing %@ to keep Switch Bar open." = "%@ を離す前に Return を押すと、Switch Bar が開いたままになります。";
 "Show Switch Rail" = "Switch Rail を表示";
 "Focus Switch Bar" = "Switch Bar にフォーカス";
 "Feedback" = "フィードバック";

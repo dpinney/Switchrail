@@ -189,7 +189,7 @@
 "Toggle group mode" = "Basculer le mode groupe";
 "Filter windows" = "Filtrer les fenêtres";
 "Key Guide" = "Guide des touches";
-"In Switch Rail, press Return before releasing the modifier to keep Switch Bar open." = "Dans Switch Rail, appuyez sur Retour avant de relâcher la touche de modification pour garder Switch Bar ouverte.";
+"Press Return before releasing %@ to keep Switch Bar open." = "Appuyez sur Retour avant de relâcher %@ pour garder Switch Bar ouverte.";
 "Show Switch Rail" = "Afficher Switch Rail";
 "Focus Switch Bar" = "Activer Switch Bar";
 "Feedback" = "Votre avis";

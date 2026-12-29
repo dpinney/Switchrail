@@ -36,11 +36,12 @@ struct KeyboardShortcut: Codable, Equatable {
         modifiers.isEmpty && Self.functionKeys[keyCode] == nil && ![115, 116, 117, 119, 121].contains(keyCode)
     }
 
-    var display: String {
+    var modifierDisplay: String {
         (modifiers.contains(.maskControl) ? "⌃" : "")
             + (modifiers.contains(.maskAlternate) ? "⌥" : "")
-            + (modifiers.contains(.maskCommand) ? "⌘" : "") + keyLabel
+            + (modifiers.contains(.maskCommand) ? "⌘" : "")
     }
+    var display: String { modifierDisplay + keyLabel }
 
     func matches(keyCode: UInt16, flags: CGEventFlags) -> Bool {
         self.keyCode == keyCode && flags.intersection(Self.modifierMask) == modifiers

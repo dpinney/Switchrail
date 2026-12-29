@@ -189,7 +189,7 @@
 "Toggle group mode" = "切换分组模式";
 "Filter windows" = "筛选窗口";
 "Key Guide" = "按键指南";
-"In Switch Rail, press Return before releasing the modifier to keep Switch Bar open." = "在 Switch Rail 中，松开修饰键前按回车键即可保持 Switch Bar 打开。";
+"Press Return before releasing %@ to keep Switch Bar open." = "松开 %@ 前按回车键即可保持 Switch Bar 打开。";
 "Show Switch Rail" = "显示 Switch Rail";
 "Focus Switch Bar" = "聚焦 Switch Bar";
 "Feedback" = "反馈";

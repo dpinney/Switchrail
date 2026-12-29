@@ -3,6 +3,12 @@ import CoreGraphics
 import OpenContextsCore
 import SwiftUI
 
+// Thin strokes and text need a brighter accent in dark mode than filled selections do.
+let settingsDetailColor = NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 1, green: 0.52, blue: 0.37, alpha: 1) : appAccentColor
+}
+
 extension Notification.Name {
     static let switchrailShowUpdates = Notification.Name("SwitchrailShowUpdates")
 }
@@ -22,7 +28,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "slider.horizontal.3"
         case .updates: "arrow.down.circle"
         case .bar: "sidebar.left"
-        case .rail: "rectangle.stack"
+        case .rail: "rectangle.on.rectangle"
         case .layout: "rectangle.split.3x1"
         case .shortcuts: "keyboard"
         case .keyGuide: "command"
@@ -90,7 +96,7 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
             case .shortcuts:
                 heading("Shortcuts")
-                shortcutSettings
+                shortcutSettings.tint(Color(nsColor: settingsDetailColor))
             case .keyGuide: keyGuide
             case .updates: UpdateSettings(language: language)
             }
@@ -228,7 +234,7 @@ struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 200)
+                .frame(width: 200, alignment: .leading)
             }
             Divider()
             permissionSettings
@@ -423,7 +429,8 @@ struct SettingsView: View {
         let sections = SidebarKeyboardController.commandGroups(bottom: settings.sidebarPosition == .bottom)
         return VStack(alignment: .leading, spacing: 14) {
             heading("Key Guide", shortcut: true)
-            Text(L10n.text("In Switch Rail, press Return before releasing the modifier to keep Switch Bar open.", language: language))
+            Text(L10n.format("Press Return before releasing %@ to keep Switch Bar open.",
+                             settings.allWindowsShortcut.modifierDisplay, language: language))
                 .foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 30) {
                 ForEach([sections.prefix(2), sections.dropFirst(2)], id: \.startIndex) { column in
@@ -497,6 +504,8 @@ struct SettingsView: View {
             NSLog("Checking settings page %@", page.rawValue)
             for position in SidebarPosition.allCases {
                 settings.setSidebarPosition(position)
+                settings.setSidebarItemDisplayMode(position == .left ? .icon : .iconAndTitle)
+                settings.setSidebarGroupsEnabled(position != .left)
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)
@@ -510,17 +519,23 @@ struct SettingsView: View {
                 } else if position == .bottom && [.layout, .keyGuide].contains(page) {
                     guard export(host, name: page.rawValue + "-bottom") else { return false }
                 }
-                func hasSlider(_ range: ClosedRange<Double>, _ value: Double) -> Bool {
+                if position == .left && [.bar, .layout].contains(page) {
+                    guard export(host, name: page.rawValue + "-icons") else { return false }
+                }
+                func hasSlider(_ range: ClosedRange<Double>, _ value: Double, label: String, enabled: Bool = true) -> Bool {
                     controls.count == 1 && controls.contains {
                         $0.minValue == range.lowerBound && $0.maxValue == range.upperBound
                             && $0.doubleValue == value && $0.frame.width > 100
+                            && $0.isEnabled == enabled && $0.accessibilityLabel() == label
                     }
                 }
                 switch page {
                 case .rail:
-                    guard hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent) else { return false }
+                    guard hasSlider(AppSettings.switcherWidthRange, AppSettings.defaultSwitcherWidthPercent,
+                                    label: "Switch Rail width") else { return false }
                 case .layout where position != .bottom:
-                    guard hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth) else { return false }
+                    guard hasSlider(AppSettings.sidebarWidthRange, AppSettings.defaultSidebarWidth,
+                                    label: "Switch Bar width", enabled: settings.sidebarItemDisplayMode != .icon) else { return false }
                 default:
                     guard controls.isEmpty else { return false }
                 }
@@ -528,6 +543,8 @@ struct SettingsView: View {
         }
         // Include the Screen Recording explanation and all group options at the same time.
         settings.setSidebarPosition(.left)
+        settings.setSidebarItemDisplayMode(.iconAndTitle)
+        settings.setSidebarGroupsEnabled(true)
         settings.setSidebarVerticalAlignment(.center)
         settings.setSidebarPreviewMode(.snapshot)
         settings.setSwitcherPreviewMode(.live)
@@ -658,11 +675,11 @@ struct SidebarWidthSlider: NSViewRepresentable {
             let knob = knobRect(flipped: flipped)
             let track = NSRect(x: rect.minX + knob.width / 2, y: knob.midY - 4,
                                width: max(0, rect.width - knob.width), height: 8)
-            appAccentColor.withAlphaComponent(isEnabled ? 0.18 : 0.08).setFill()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 0.18 : 0.08).setFill()
             NSBezierPath(roundedRect: track, xRadius: 4, yRadius: 4).fill()
             let filled = NSRect(x: track.minX, y: track.minY,
                                 width: min(max(0, knob.midX - track.minX), track.width), height: track.height)
-            appAccentColor.withAlphaComponent(isEnabled ? 1 : 0.3).setFill()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 1 : 0.3).setFill()
             NSBezierPath(roundedRect: filled, xRadius: 4, yRadius: 4).fill()
         }
 
@@ -670,7 +687,7 @@ struct SidebarWidthSlider: NSViewRepresentable {
             let knob = NSBezierPath(ovalIn: NSRect(x: knobRect.midX - 8, y: knobRect.midY - 8, width: 16, height: 16))
             NSColor.windowBackgroundColor.setFill()
             knob.fill()
-            appAccentColor.withAlphaComponent(isEnabled ? 1 : 0.3).setStroke()
+            settingsDetailColor.withAlphaComponent(isEnabled ? 1 : 0.3).setStroke()
             knob.lineWidth = 2
             knob.stroke()
         }

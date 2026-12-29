@@ -160,7 +160,7 @@ struct SwitchRailSettings: View {
                         Text(mode.title(language)).tag(mode)
                     }
                 }
-                .labelsHidden().frame(width: 208)
+                .labelsHidden().frame(width: 208, alignment: .leading)
                 .help(settings.switcherDisplayMode.caption(language) ?? settings.switcherDisplayMode.title(language))
                 Toggle(L10n.text("Show windows from all desktops", language: language), isOn: Binding(
                     get: { settings.showWindowsFromAllDesktops }, set: settings.setShowWindowsFromAllDesktops
@@ -198,7 +198,7 @@ private struct WindowListOptions: View {
                 Text(L10n.text("Most recent first", language: language)).tag(false)
                 Text(L10n.text("Saved order", language: language)).tag(true)
             }
-            .labelsHidden().frame(width: 208)
+            .labelsHidden().frame(width: 208, alignment: .leading)
         }
         if #available(macOS 14.0, *) {
             SettingsRow(L10n.text("Previews", language: language)) {
@@ -244,6 +244,7 @@ struct WidthControl: View {
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
                 }
+                .tint(Color(nsColor: settingsDetailColor))
                 .help(L10n.text("Restore defaults", language: language))
                 .accessibilityLabel(L10n.text("Restore defaults", language: language) + " · " + L10n.text(label, language: language))
             }
@@ -272,19 +273,29 @@ private struct ScreenRecordingAccess: View {
     @State private var failedToOpen = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L10n.text("Screen Recording", language: language)).fontWeight(.medium)
-                Text(L10n.text(granted ? "Granted" : "Not granted", language: language))
-                    .foregroundStyle(.secondary)
-            }
-            if requestedAccess {
-                Text(L10n.text("If previews still show app icons after granting access, quit and reopen Switchrail.", language: language))
-                    .foregroundStyle(.secondary)
-            } else if !granted {
-                Text(L10n.text("Allow Screen Recording for previews. Until then, you’ll see app icons.", language: language))
-            }
-            HStack {
+        SettingsRow(L10n.text("Screen Recording", language: language)) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    Label {
+                        Text(L10n.text(granted ? "Granted" : "Not granted", language: language))
+                    } icon: {
+                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(granted ? Color.green : Color.orange)
+                    }
+                    Button(L10n.text("Open System Settings", language: language)) {
+                        let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                        failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
+                        requestedAccess = !failedToOpen
+                    }
+                    .buttonStyle(.link)
+                }
+                if requestedAccess {
+                    Text(L10n.text("If previews still show app icons after granting access, quit and reopen Switchrail.", language: language))
+                        .foregroundStyle(.secondary)
+                } else if !granted {
+                    Text(L10n.text("Allow Screen Recording for previews. Until then, you’ll see app icons.", language: language))
+                        .foregroundStyle(.secondary)
+                }
                 if !granted {
                     Button(L10n.text("Request access", language: language)) {
                         requestedAccess = true
@@ -292,16 +303,12 @@ private struct ScreenRecordingAccess: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                Button(L10n.text("Open System Settings", language: language)) {
-                    let link = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                    failedToOpen = URL(string: link).map { !NSWorkspace.shared.open($0) } ?? true
-                    requestedAccess = !failedToOpen
+                if failedToOpen {
+                    Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
                 }
             }
-            if failedToOpen {
-                Text(L10n.text("Couldn’t open System Settings.", language: language)).foregroundStyle(.red)
-            }
         }
+        .padding(.horizontal, 15)
         .help(L10n.text("Previews stay in memory on this Mac. OpenContexts never saves or uploads them.", language: language))
         .onAppear { granted = CGPreflightScreenCaptureAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

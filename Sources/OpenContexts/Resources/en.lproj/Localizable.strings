@@ -189,7 +189,7 @@
 "Toggle group mode" = "Toggle group mode";
 "Filter windows" = "Filter windows";
 "Key Guide" = "Key Guide";
-"In Switch Rail, press Return before releasing the modifier to keep Switch Bar open." = "In Switch Rail, press Return before releasing the modifier to keep Switch Bar open.";
+"Press Return before releasing %@ to keep Switch Bar open." = "Press Return before releasing %@ to keep Switch Bar open.";
 "Show Switch Rail" = "Show Switch Rail";
 "Focus Switch Bar" = "Focus Switch Bar";
 "Feedback" = "Feedback";
