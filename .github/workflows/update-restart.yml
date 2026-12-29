@@ -17,7 +17,6 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          fetch-depth: 4
       - name: Run the public API probe with the host's existing grants
         run: |
           set -euo pipefail
@@ -28,15 +27,28 @@ jobs:
           mkdir "$RUNNER_TEMP/mission-proofs"
           xcrun swiftc -parse-as-library -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
           xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/MissionProbe"
-          git show 012994103447cf159b2250074089819b5775a5c7:Sources/OpenContexts/MissionControlLabels.swift > "$RUNNER_TEMP/Original.swift"
-          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift "$RUNNER_TEMP/Original.swift" "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/Original"
-          "$RUNNER_TEMP/Original" "$RUNNER_TEMP/mission-proofs" original
-          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" guarded
-      - name: Save synthetic window proofs
-        if: always()
+          viewer="$RUNNER_TEMP/LabelPermissionCheck.app"
+          mkdir -p "$viewer/Contents/MacOS"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/PermissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$viewer/Contents/MacOS/PermissionCheck"
+          cat > "$viewer/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>test.local.Switchrail.PermissionCheck</string>
+            <key>CFBundleName</key><string>LabelPermissionCheck</string>
+            <key>CFBundleExecutable</key><string>PermissionCheck</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSUIElement</key><true/>
+          </dict></plist>
+          PLIST
+          codesign -s - --force "$viewer"
+          export VIEWER="$viewer"
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" trust
+
+      - name: Save any unexpected state on the isolated test desktop
+        if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mission-${{ matrix.os }}
           path: ${{ runner.temp }}/mission-proofs/*.png
           retention-days: 1
-          if-no-files-found: warn
+          if-no-files-found: ignore

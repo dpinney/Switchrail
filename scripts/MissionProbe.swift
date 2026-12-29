@@ -42,6 +42,18 @@ func list(_ element: AXUIElement, depth: Int=0) {
     for child in children.prefix(36) { list(child,depth:depth+1) }
 }
 
+func missionStatus(_ pid: pid_t) async -> Bool? {
+    await Task.detached(priority:.userInitiated) { () -> Bool? in
+        let dock=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(dock,0.12)
+        guard let elements:[AXUIElement]=get(kAXChildrenAttribute,dock) else {return nil}
+        for e in elements {
+            let id:String?=get(kAXIdentifierAttribute,e)
+            if id=="mc" {return true}
+        }
+        return false
+    }.value
+}
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
     for down in [true,false] {
         let event = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:down)
@@ -55,6 +67,13 @@ final class Probe: NSObject, NSApplicationDelegate {
     var windows:[NSWindow]=[]
     let labels = MissionControlLabels()
     var errors = [String]()
+    var observedClose = 0
+    var currentGroup:AXUIElement?
+    @objc func received(_ event: Notification) {
+        guard let currentGroup, let element = event.object, CFEqual(currentGroup,element as CFTypeRef) else {return}
+        observedClose+=1
+        note("Production observer matched native Mission Control exit "+String(observedClose))
+    }
     var variant:String { CommandLine.arguments[2] }
     var badges:[NSWindow] { NSApp.windows.filter { $0 is NSPanel && $0.level == .statusBar && $0.isVisible } }
     func check(_ condition:Bool,_ name:String){
@@ -148,63 +167,103 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
     func go() async {
-        note("Variant "+variant)
-        labels.setEnabled(true)
-        await pause(1000)
-        await snapshot("desktop")
-        check(badges.isEmpty,"Ordinary desktop clear")
+        guard let viewer=ProcessInfo.processInfo.environment["VIEWER"],let root=dock() else { exit(1) }
+        let folder=URL(fileURLWithPath:dir)
+        func state() -> String {
+            (try? String(contentsOf:folder.appendingPathComponent("state"),encoding:.utf8)) ?? "absent"
+        }
+        run("/usr/bin/open",["-n",viewer,"--args",dir])
+        for _ in 0..<80 {
+            if state() != "absent" {break}
+            await pause(100)
+        }
+        note("Before entry "+state())
+        check(state() != "absent","Launch Services probe is ready")
+        await pause(500)
         run("/usr/bin/open",["-a","Mission Control"])
-        await pause(1100)
-        await snapshot("mission",sc:true)
-        check(badges.count>=4,"Each test window has a badge")
-        for badge in badges {
-            note("Badge at "+desc(badgeFrame(badge)))
-            check(badge.ignoresMouseEvents && !badge.canBecomeKey && !badge.canBecomeMain,"Click-through, nonactivating")
+        await pause(1250)
+        let during=state()
+        note("Inside Mission Control "+during)
+        check(find("mc.windows",in:root) != nil,"Mission Control is genuinely active")
+        if during.contains("trusted=false") {
+            check(during.contains("high=0"),"No labels without a real Accessibility grant")
+        } else {
+            check(during.contains("trusted=true") && during.contains("current=4"),"Labels with existing Launch Services grant")
         }
-        await pause(250)
-        let frames=badges.map(badgeFrame)
-        let stop = DispatchSemaphore(value:0)
-        let dir = self.dir
-        let name = self.variant
-        DispatchQueue.global(qos:.userInitiated).async {
-            // The disposable fixture's main thread remains busy through the exit.
-            key(53)
-            usleep(1050000)
-            let camera=Process()
-            camera.executableURL=URL(fileURLWithPath:"/usr/sbin/screencapture")
-            camera.arguments=["-x",dir+"/"+name+"-busy.png"]
-            try? camera.run()
-            camera.waitUntilExit()
-            stop.signal()
+        try? Data().write(to:folder.appendingPathComponent("exit"))
+        await pause(700)
+        labels.setEnabled(true)
+        await pause(700)
+        check(badges.count==4,"All windows after enabling")
+        let center=NSWorkspace.shared.notificationCenter
+        center.post(name:NSWorkspace.screensDidSleepNotification,object:nil)
+        await pause(500)
+        check(badges.isEmpty,"Screen sleep clears labels")
+        center.post(name:NSWorkspace.sessionDidResignActiveNotification,object:nil)
+        center.post(name:NSWorkspace.screensDidWakeNotification,object:nil)
+        await pause(500)
+        check(badges.isEmpty,"No labels in an inactive session")
+        center.post(name:NSWorkspace.sessionDidBecomeActiveNotification,object:nil)
+        await pause(700)
+        check(badges.count==4,"Active session resumes labeling")
+        NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        check(badges.isEmpty,"Display change invalidates old frames immediately")
+        await pause(700)
+        check(badges.count==4,"Fresh geometry after display change")
+        for _ in 0..<4 {
+            labels.setEnabled(false)
+            labels.setEnabled(true)
         }
-        func delayFixture() { _ = stop.wait(timeout:.now()+5) }
-        delayFixture()
-        await pause(1150)
-        check(badges.isEmpty,"Clear panels after the main thread resumes")
-        await snapshot("normal",sc:true)
-        func image(_ suffix:String) -> NSBitmapImageRep? {
-            let url=URL(fileURLWithPath:dir+"/"+name+"-"+suffix+".png")
-            guard let data = try? Data(contentsOf:url) else {return nil}
-            return NSBitmapImageRep(data:data)
-        }
-        guard let busy=image("busy"), let normal=image("normal") else {exit(1)}
-        let scale = Double(normal.pixelsWide) / (NSScreen.main?.frame.width ?? 1)
-        for frame in frames {
-            var changed=0
-            var total=0
-            for i in Int((frame.minX+8)*scale)..<Int((frame.maxX-8)*scale) {
-                for j in Int((frame.minY+3)*scale)..<Int((frame.maxY-3)*scale) {
-                    guard let a=busy.colorAt(x:i,y:j)?.usingColorSpace(NSColorSpace.deviceRGB),let b=normal.colorAt(x:i,y:j)?.usingColorSpace(NSColorSpace.deviceRGB)
-                      else {continue}
-                    let red = abs(a.redComponent - b.redComponent)
-                    let green = abs(a.greenComponent - b.greenComponent)
-                    let blue = abs(a.blueComponent - b.blueComponent)
-                    if red + green + blue > CGFloat(0.09) {changed+=1}
-                    total+=1
+        labels.setEnabled(false)
+        await pause(650)
+        check(badges.isEmpty,"Late reads after disable cannot restore stale labels")
+        labels.setEnabled(true)
+        await pause(600)
+        check(badges.count==4,"No duplicate windows after re-enable")
+        NotificationCenter.default.addObserver(self,selector:#selector(received(_:)),name: Notification.Name("Switchrail.DockElementDestroyed"),object:nil)
+        for index in 0..<5 {
+            if index>0 {
+                if find("mc",in:root)==nil {
+                    if index % 2 == 1 { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]) }
+                    else {run("/usr/bin/open",["-a","Mission Control"])}
                 }
+                await pause(1100)
+                check(find("mc",in:root) != nil && badges.count==4,"Correct labels on native re-entry \(index)")
             }
-            note("Busy exit label changed pixels "+String(changed)+" of "+String(total))
-            if variant=="guarded" {check(total>0 && changed*100<total*5, "No visible label on the desktop during a main-thread delay")}
+            check(find("mc",in:root) != nil, "Native view live before Escape \(index)")
+            var owner:pid_t=0
+            AXUIElementGetPid(root,&owner)
+            currentGroup = find("mc",in:root)
+            let previous = observedClose
+            let start = ProcessInfo.processInfo.systemUptime
+            note("Escape start up=\(start)")
+            key(53)
+            var state=""
+            var nativeEnded:Double?
+            var cleared:Double?
+            var worst:Double=0
+            while ProcessInfo.processInfo.systemUptime - start < 1.75 {
+                await pause(15)
+                guard let opened = await missionStatus(owner) else { note("No response from Dock"); continue }
+                let now = ProcessInfo.processInfo.systemUptime - start
+                let count=badges.count
+                let next="native=\(opened) labels=\(count)"
+                if next != state {
+                    note("Exit \(index) ms=\(Int(now*1000)) "+next)
+                    state=next
+                }
+                if !opened {
+                    if nativeEnded==nil {nativeEnded=now}
+                    if count==0 && cleared==nil {cleared=now}
+                    if count>0 {worst=max(worst,now-(nativeEnded ?? now))}
+                }
+                if let cleared, now-cleared>0.45 {break}
+            }
+            note("Exit totals \(index) native=\(nativeEnded ?? -1) cleared=\(cleared ?? -1) worst=\(worst)")
+            check(observedClose>previous,"Received the native close event for this view")
+            if nativeEnded==nil || !badges.isEmpty { await snapshot("still-open-"+String(index),sc:true) }
+            check(nativeEnded != nil && cleared != nil && badges.isEmpty,"The Dock exited Mission Control and all labels cleared \(index)")
+            check(worst < 0.30 && ((cleared ?? 9)-(nativeEnded ?? 0)) < 0.35,"No stale panels after the Dock closed \(index)")
         }
         labels.setEnabled(false)
         exit(errors.isEmpty ? 0 : 1)
