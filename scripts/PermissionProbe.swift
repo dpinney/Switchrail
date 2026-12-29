@@ -26,7 +26,7 @@ final class PermissionProbe: NSObject, NSApplicationDelegate {
                 high = max(high,count)
                 let info="trusted=\(permission) capture=\(capture) current=\(count) high=\(high)"
                 try? Data(info.utf8).write(to:folder.appendingPathComponent("state"),options:.atomic)
-                if FileManager.default.fileExists(atPath:folder.appendingPathComponent("exit")) {break}
+                if FileManager.default.fileExists(atPath:folder.appendingPathComponent("exit").path) {break}
                 try? await Task.sleep(nanoseconds:80_000_000)
             }
             labels.setEnabled(false)
