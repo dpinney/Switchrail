@@ -1,6 +1,19 @@
 import AppKit
 
 MainActor.assumeIsolated {
+    if CommandLine.arguments.contains("--check-shrink-104") {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        Task { @MainActor in
+            if let reason = await AppController.verifyShrinkShortcut() {
+                print("FAIL: " + reason)
+                exit(1)
+            }
+            exit(0)
+        }
+        app.run()
+    }
+
     if let index = CommandLine.arguments.firstIndex(where: { $0 == "--activation-self-check" || $0 == "--activation-repair-self-check" || $0 == "--activation-cancel-self-check" }),
        CommandLine.arguments.indices.contains(index + 1) {
         let appID = CommandLine.arguments[index + 1]

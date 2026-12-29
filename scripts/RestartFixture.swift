@@ -14,16 +14,16 @@ enum L10n {
 
 struct SwitchrailRelease {
     enum Failure: Error { case rateLimit }
-    let version = "1.0.1"
+    let version = "1.0.4"
     let sha256: String
     static func check(currentVersion: String) async throws -> Self? {
-        guard currentVersion == "1.0.0" else { return nil }
-        let bytes = try Data(contentsOf: fixture.appendingPathComponent("1.0.1.zip"))
+        guard currentVersion == "1.0.2" else { return nil }
+        let bytes = try Data(contentsOf: fixture.appendingPathComponent("1.0.4.zip"))
         return Self(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
     }
     func download(to folder: URL) async throws -> URL {
         let destination = folder.appendingPathComponent("Switchrail.zip")
-        try FileManager.default.copyItem(at: fixture.appendingPathComponent("1.0.1.zip"), to: destination)
+        try FileManager.default.copyItem(at: fixture.appendingPathComponent("1.0.4.zip"), to: destination)
         return destination
     }
 }

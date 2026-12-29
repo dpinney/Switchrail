@@ -1,3 +1,4 @@
+import ApplicationServices
 import AppKit
 import Combine
 import OpenContextsCore
@@ -911,6 +912,98 @@ extension AppController {
         app.handle(.search(""))
         guard sidebar.keyboardRows.count == 2, app.shortcuts.smokePress(53), !sidebar.isVisible else {
             return "clearing search failed to restore all rows"
+        }
+        return nil
+    }
+}
+
+// Only built on the disposable GitHub-hosted Mac verification branch.
+extension AppController {
+    static func verifyShrinkShortcut() async -> String? {
+        let suite = "Switchrail.shrink-verify." + UUID().uuidString
+        guard let d = UserDefaults(suiteName: suite), let screen = NSScreen.main else { return "Missing local defaults/display" }
+        let groupFile = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".json")
+        defer {
+            d.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: groupFile)
+        }
+        d.set(47, forKey: "switcherWidthPercent")
+        d.set(205, forKey: "sidebarWidth")
+        d.set("snapshot", forKey: "sidebarPreviewMode")
+        d.set("live", forKey: "switcherPreviewMode")
+        d.set(true, forKey: "sidebarGroupsEnabled")
+        d.set(true, forKey: "searchShortcutEnabled")
+        let app = AppController(settings: AppSettings(defaults: d), groupStore: GroupStore(fileURL: groupFile))
+        app.configureShortcuts()
+        let frames = [CGRect(x: 44, y: 72, width: 600, height: 400),
+                      CGRect(x: 98, y: 88, width: 520, height: 380)]
+        let windows = frames.enumerated().map { i, frame -> NSWindow in
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled,.closable,.resizable], backing: .buffered, defer: false)
+            w.title = "Shrink Verify \(i)"
+            w.isReleasedWhenClosed = false
+            w.setFrame(frame.offsetBy(dx: screen.visibleFrame.minX, dy: screen.visibleFrame.minY), display: true)
+            w.minSize = CGSize(width: 470, height: 260)
+            w.orderFront(nil)
+            app.windowService.registerLocalWindow(w, id: "local:shrink-\(i)")
+            return w
+        }
+        defer { windows.forEach { $0.close() } }
+        NSApp.activate(ignoringOtherApps: true)
+        let shortcut = KeyboardShortcut.shrinkActiveWindow
+        func press(_ key: KeyboardShortcut = .shrinkActiveWindow) -> Bool {
+            app.shortcuts.smokePress(key.keyCode, flags: key.modifiers)
+        }
+        func focus(_ w: NSWindow) async -> Bool {
+            w.makeKeyAndOrderFront(nil)
+            for _ in 0..<40 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if NSApp.keyWindow === w, NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() {
+                    return true
+                }
+            }
+            return false
+        }
+        guard await focus(windows[0]) else { return "Could not focus first fixture" }
+        let first = windows[0].frame
+        let second = windows[1].frame
+        let expected = [CGSize(width: 540, height: 360), CGSize(width: 486, height: 324),
+                        CGSize(width: 470, height: 292), CGSize(width: 470, height: 263),
+                        CGSize(width: 470, height: 260), CGSize(width: 470, height: 260)]
+        for (i, size) in expected.enumerated() {
+            guard press() else { return "Shortcut was not handled at press \(i)" }
+            let frame = windows[0].frame
+            print("Press \(i+1) -> \(frame), original \(first)")
+            guard frame.size == size, abs(frame.midX - first.midX) <= 1, abs(frame.midY - first.midY) <= 1,
+                windows[1].frame == second, NSApp.keyWindow === windows[0], app.session == nil else {
+                return "Size or focus mismatch on press \(i + 1)"
+            }
+        }
+        let now = windows[0].frame
+        guard await focus(windows[1]) else { return "Could not focus second fixture" }
+        let alternate = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        guard app.settings.setShortcut(alternate, target: .shrinkActiveWindow) else { return "Recording failed" }
+        app.applyShortcutSettings()
+        guard !press(shortcut), press(alternate), windows[0].frame == now, windows[1].frame.width == 470,
+            windows[1].frame.height == 342, NSApp.keyWindow === windows[1] else { return "Retarget/custom mismatch" }
+        let saved = AppSettings(defaults: d)
+        guard saved.shrinkActiveWindowShortcut == alternate, saved.switcherWidthPercent == 47, saved.sidebarWidth == 205,
+              saved.sidebarPreviewMode == .snapshot, saved.switcherPreviewMode == .live,
+              saved.sidebarGroupsEnabled else { return "Other settings changed" }
+        app.settings.clearShrinkShortcut()
+        app.applyShortcutSettings()
+        guard !press(alternate), !press(shortcut) else { return "Disabled shortcut still active" }
+        print("PASS: two live AppKit windows, 6 presses, minimum size, focus change, custom binding, disabled binding, saved settings")
+        if AXIsProcessTrusted() {
+            windows[1].setFrame(second, display: true)
+            let id = CGWindowID(windows[1].windowNumber)
+            await app.windowService.exerciseOwnAXWindow(id)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            print("Real AX result: \(windows[1].frame) from \(second)")
+            guard windows[1].frame.width == 470, windows[1].frame.height == 342, windows[0].frame == now else {
+                return "AX check failed with granted permission"
+            }
+        } else {
+            print("No Accessibility grant on this runner. No system-wide tap or external-window edits requested.")
         }
         return nil
     }
