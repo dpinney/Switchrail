@@ -210,7 +210,13 @@ The app first matches windows by app identifier and document URL, falling back t
 
 ## Development and contributions
 
-Issues and pull requests are welcome.
+### Development plan
+
+**Status.** [1.0.2](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.2) is the stable release. The 1.0.3 candidate separates Switch Bar and Switch Rail, adds visual layout and grouping controls, and retires the global search shortcut. Feature work is paused here.
+
+**Before release.** Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form. Check an upgrade from 1.0.2 on a Mac with saved groups, custom keys and previews. Confirm physical ⌘Tab, search, Escape and screen capture across displays, Spaces and full-screen windows.
+
+**When development resumes.** Compare [Rectangle](https://rectangleapp.com/) with current macOS tiling and Switchrail’s existing halves and centering commands. Prioritize only the missing layouts or shortcuts that solve a recurring need.
 
 <details>
 <summary>Publishing a stable Switchrail update</summary>
@@ -234,14 +240,10 @@ Without Apple distribution credentials, you can set the repository variable `REL
 
 </details>
 
-### Switchrail 1.0.2
+### Previous checks
 
-- **App icon.** [Compare the violet arrows with 1.0.1 at Dock sizes](docs/screenshots/switchrail-icon-sizes.png). The [macOS 26 check](https://github.com/dpinney/Switchrail/actions/runs/52370832872) verified all ten packaged icon sizes and launched the app.
-- **Command-Tab.** [Compare 1.0.1 with 20%, 35% and 60% widths](docs/screenshots/switchrail-width.png). At 125% zoom on a 1,920-point display, all four sample titles fit at 35%. With previews and app names, each row shrank from 50 to 40 points before zoom. The [macOS 15 check](https://github.com/dpinney/Switchrail/actions/runs/52372425128) used simulated shortcut input and sample images. Physical keyboard input and screen capture across multiple displays still need a hands-on check.
-
-### Window resizing under consideration
-
-Consider adding [Rectangle](https://rectangleapp.com/)-style window resizing to Switchrail. First compare Rectangle’s layouts and shortcuts with current macOS tiling options to see which gaps are worth filling.
+- **1.0.2 icon.** [Compare the violet arrows with 1.0.1 at Dock sizes](docs/screenshots/switchrail-icon-sizes.png). The [macOS 26 check](https://github.com/dpinney/Switchrail/actions/runs/52370832872) verified all ten packaged icon sizes and launched the app.
+- **Switch Rail width.** [Compare 1.0.1 with 20%, 35% and 60% widths](docs/screenshots/switchrail-width.png). At 125% zoom on a 1,920-point display, all four sample titles fit at 35%. The [macOS 15 check](https://github.com/dpinney/Switchrail/actions/runs/52372425128) used simulated shortcut input and sample images.
 
 ## License
 

@@ -178,7 +178,7 @@ Switchrail 0.9.1 使用独立的应用标识 `com.dpinney.Switchrail`。首次�
 
 ## 开发与贡献
 
-欢迎提交 Issue 和 Pull Request。
+[开发计划](README.md#development-plan)中记录了稳定版本、候选版本和实机测试项目。
 
 <details>
 <summary>发布与签名</summary>
