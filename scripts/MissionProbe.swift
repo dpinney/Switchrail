@@ -177,21 +177,29 @@ final class Probe: NSObject, NSApplicationDelegate {
             camera.waitUntilExit()
             stop.signal()
         }
-        _ = stop.wait(timeout:.now()+5)
+        func delayFixture() { _ = stop.wait(timeout:.now()+5) }
+        delayFixture()
         await pause(1150)
         check(badges.isEmpty,"Clear panels after the main thread resumes")
         await snapshot("normal",sc:true)
-        guard let busy=NSBitmapImageRep(contentsOfFile:dir+"/"+name+"-busy.png"),
-              let normal=NSBitmapImageRep(contentsOfFile:dir+"/"+name+"-normal.png") else {exit(1)}
+        func image(_ suffix:String) -> NSBitmapImageRep? {
+            let url=URL(fileURLWithPath:dir+"/"+name+"-"+suffix+".png")
+            guard let data = try? Data(contentsOf:url) else {return nil}
+            return NSBitmapImageRep(data:data)
+        }
+        guard let busy=image("busy"), let normal=image("normal") else {exit(1)}
         let scale = Double(normal.pixelsWide) / (NSScreen.main?.frame.width ?? 1)
         for frame in frames {
             var changed=0
             var total=0
             for i in Int((frame.minX+8)*scale)..<Int((frame.maxX-8)*scale) {
                 for j in Int((frame.minY+3)*scale)..<Int((frame.maxY-3)*scale) {
-                    guard let a=busy.colorAt(x:i,y:j)?.usingColorSpace(.deviceRGB),let b=normal.colorAt(x:i,y:j)?.usingColorSpace(.deviceRGB)
+                    guard let a=busy.colorAt(x:i,y:j)?.usingColorSpace(NSColorSpace.deviceRGB),let b=normal.colorAt(x:i,y:j)?.usingColorSpace(NSColorSpace.deviceRGB)
                       else {continue}
-                    if abs(a.redComponent-b.redComponent)+abs(a.greenComponent-b.greenComponent)+abs(a.blueComponent-b.blueComponent)>0.09 {changed+=1}
+                    let red = abs(a.redComponent - b.redComponent)
+                    let green = abs(a.greenComponent - b.greenComponent)
+                    let blue = abs(a.blueComponent - b.blueComponent)
+                    if red + green + blue > CGFloat(0.09) {changed+=1}
                     total+=1
                 }
             }
