@@ -393,7 +393,9 @@ final class WindowService: ObservableObject {
 
     nonisolated private static func shrinkFocusedWindow(owner: pid_t, expected: CGWindowID,
                                                        displays: [WindowCommand.Display], request: WindowRequest) {
-        guard !request.isCancelled, AXIsProcessTrusted() else { return }
+        // AX writes to our own process would call AppKit directly on this worker queue.
+        guard owner != ProcessInfo.processInfo.processIdentifier,
+              !request.isCancelled, AXIsProcessTrusted() else { return }
         let app = AXUIElementCreateApplication(owner)
         AXUIElementSetMessagingTimeout(app, 0.2)
         guard let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) else { return }
