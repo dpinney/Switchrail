@@ -14,6 +14,8 @@ The solid vermilion highlight marks the keyboard selection. A lighter tint and a
 
 **To search**, press **S** or **/** in Switch Rail. Release ⌘ and type an app name or window title. Return opens the match and Escape cancels.
 
+**To shrink the active window**, press **⌃⌥⌘−** (Control, Option, Command and the minus key) directly in the app. Each press makes both dimensions about 10% smaller around the same center. For example, a 1,000 × 800 window becomes 900 × 720, then 810 × 648. Switchrail respects the app’s minimum size and keeps the window within the usable area of the display it overlaps most. Full-screen, minimized and fixed-size windows stay as they are.
+
 ### Settings
 
 | Pane | What you can change |
@@ -22,7 +24,7 @@ The solid vermilion highlight marks the keyboard selection. A lighter tint and a
 | **Switch Bar** | Keep it visible, show it on hover or turn it off. Choose **One list** or **Grouped** and decide whether to show Ungrouped and the New Group button. |
 | **Switch Rail** | Adjust width, zoom, centering, displays, desktops and group navigation for `⌘Tab`. |
 | **Layout** | Preview the left, right and bottom edges, vertical alignment, and icons with or without titles. Adjust Switch Bar width when titles appear at the left or right. |
-| **Shortcuts** | Record the all-windows and current-app shortcuts and the key for group mode. |
+| **Shortcuts** | Set the shortcuts for switching windows, toggling group mode and shrinking the active window. |
 | **Key Guide** | See which keys work in the current layout. The arrows follow the selected edge. |
 | **Updates** | Check for updates or turn automatic installation on or off. |
 
@@ -124,7 +126,8 @@ A custom group shortcut takes priority while switching. In the search field, an 
 - **Groups.** Press ← or → to enter the highlighted window’s group. Tab and Shift–Tab cycle within it. ← and → change groups. Shift–← or Shift–→ returns to all windows. At the bottom edge, use ↑ and ↓ instead. Change **Enable groups** and **Start in group mode** in **Settings → Switch Rail**.
 - **Search.** Combine an app and a title with spaces, such as `chr context`. Matching ignores case. Clearing the query restores the list. Chinese names and titles also match toneless pinyin, such as `weixin` for 微信. The field accepts Unicode text typed directly from the keyboard. Input-method composition is unavailable.
 - **Displays and desktops.** **Show on** defaults to all displays. Choose the primary display or the display with the focused window to limit it to one. **Show windows from all desktops** puts the current desktop first, then groups other windows by desktop.
-- **Shortcuts.** In **Settings → Shortcuts**, click a shortcut and press a combination using Command, Option or Control and a key. Esc cancels recording. **Restore defaults** restores ⌘Tab, Command + backtick and the group arrows. The old global search shortcut is free for reassignment.
+- **Shortcuts.** In **Settings → Shortcuts**, click a shortcut and press a combination using Command, Option or Control and a key. Esc cancels recording. **Restore defaults** restores ⌘Tab, Command + backtick, the group arrows and ⌃⌥⌘−.
+- **Shrink Active Window.** Click the shortcut to change it, or the × beside it to turn it off. If an existing Switchrail shortcut conflicts with the default, the existing shortcut wins and Shrink Active Window starts off. The command stays inactive while switching, searching or editing in Switch Bar.
 
 ## Build from source
 
@@ -166,11 +169,11 @@ The app first matches windows by app identifier and document URL, falling back t
 
 ### Development plan
 
-**Status.** [1.0.2](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.2) is the stable release. The 1.0.3 candidate separates Switch Bar and Switch Rail, adds visual layout and grouping controls, and retires the global search shortcut. Feature work is paused here.
+**1.0.4.** Shrink Active Window is the only new window command. This build carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Both that installer and the previous stable release, 1.0.2, can update through the [stable channel](updates/stable.json).
 
-**Before release.** Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form. Check an upgrade from 1.0.2 on a Mac with saved groups, custom keys and previews. Confirm physical ⌘Tab, search, Escape and screen capture across displays, Spaces and full-screen windows.
+**Follow-up checks.** Try repeated presses in apps with minimum sizes or text grids, especially across physical displays with different scaling. Check saved shortcuts, groups, ⌘Tab, search and previews after an upgrade. Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form.
 
-**When development resumes.** Compare [Rectangle](https://rectangleapp.com/) with current macOS tiling and Switchrail’s existing halves and centering commands. Prioritize only the missing layouts or shortcuts that solve a recurring need.
+**Scope.** Leave corner placement and native tiling to macOS. Keep the existing half-screen and center commands. Revisit [Rectangle](https://rectangleapp.com/) only for recurring needs that macOS and Switchrail still leave unmet.
 
 <details>
 <summary>Publishing a stable Switchrail update</summary>

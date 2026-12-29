@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-29
+
+### Added
+
+- Press **⌃⌥⌘−** to shrink the active window by about 10% in each dimension. Press again to keep shrinking around the same center. Switchrail respects app minimums and the display’s usable area.
+- Change or clear the binding in **Settings → Shortcuts → Shrink Active Window**. Existing Switchrail shortcuts take priority on upgrade.
+- The stable update includes the settings changes from the 1.0.3 direct installer.
+
+### 更新
+
+- 按 **⌃⌥⌘−** 可将当前窗口的宽度和高度各缩小约 10%。可连续按键，尽量保持窗口中心不变，同时遵守应用的最小尺寸和屏幕可用区域限制。
+- 在「设置 → 快捷键 → 缩小当前窗口」中可更改或清除快捷键。若有冲突，优先保留已有的快捷键。
+- 此稳定版还包含 1.0.3 安装包中的设置改进。
+
 ## [1.0.3] - 2026-12-29
 
 ### Changed
