@@ -393,21 +393,29 @@ final class WindowService: ObservableObject {
 
     nonisolated private static func shrinkFocusedWindow(owner: pid_t, expected: CGWindowID,
                                                        displays: [WindowCommand.Display], request: WindowRequest) {
+        NSLog("AX step 0")
         guard !request.isCancelled, AXIsProcessTrusted() else { return }
+        NSLog("AX step 1")
         let app = AXUIElementCreateApplication(owner)
         AXUIElementSetMessagingTimeout(app, 0.2)
+        NSLog("AX step 2")
         guard let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) else { return }
+        NSLog("AX step 3")
         AXUIElementSetMessagingTimeout(window, 0.2)
         var pid: pid_t = 0
         // The window-number API is optional. Always check the live AX focus again before writing.
+        NSLog("AX step 4")
         if let actual = WindowSpaces.windowID(of: window), actual != expected { return }
+        NSLog("AX step 5")
         guard AXUIElementGetPid(window, &pid) == .success, pid == owner,
               let role: String = attribute(kAXRoleAttribute, of: window), role == kAXWindowRole,
               !boolAttribute(kAXModalAttribute, of: window),
               !boolAttribute("AXFullScreen", of: window),
               !boolAttribute(kAXMinimizedAttribute, of: window) else { return }
+        NSLog("AX step 6")
         if let subrole: String = attribute(kAXSubroleAttribute, of: window),
            subrole != kAXStandardWindowSubrole && subrole != kAXUnknownSubrole { return }
+        NSLog("AX step 7")
         guard writable(kAXPositionAttribute, on: window), writable(kAXSizeAttribute, on: window),
               let original = frame(of: window),
               let visible = WindowCommand.Display.visibleFrame(for: original, in: displays),
@@ -416,10 +424,12 @@ final class WindowService: ObservableObject {
               let focused: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app),
               CFEqual(window, focused) else { return }
 
+        NSLog("AX step 8")
         func write(_ key: String, _ value: AXValue?) -> Bool {
             guard let value, !request.isCancelled else { return false }
             return AXUIElementSetAttributeValue(window, key as CFString, value) == .success
         }
+        NSLog("AX step 9")
         _ = plan.apply(resize: { size in
             var size = size
             return write(kAXSizeAttribute, AXValueCreate(.cgSize, &size))

@@ -950,7 +950,7 @@ extension AppController {
             app.windowService.registerLocalWindow(w, id: "local:shrink-\(i)")
             return w
         }
-        defer { windows.forEach { $0.close() } }
+        defer { NSLog("Closing windows"); windows.forEach { $0.close() }; NSLog("Closed windows") }
         NSLog("Focus test step 3")
         NSApp.activate(ignoringOtherApps: true)
         let shortcut = KeyboardShortcut.shrinkActiveWindow
@@ -1007,9 +1007,12 @@ extension AppController {
         guard !press(alternate), !press(shortcut) else { return "Disabled shortcut still active" }
         print("PASS: two live AppKit windows, 6 presses, minimum size, focus change, custom binding, disabled binding, saved settings")
         NSLog("Focus test step 12")
-        if AXIsProcessTrusted() {
+        let grant = AXIsProcessTrusted()
+        NSLog("Accessibility trust=%d, key window number=%ld", Int32(grant ? 1 : 0), windows[1].windowNumber)
+        if grant {
             windows[1].setFrame(second, display: true)
-            let id = CGWindowID(windows[1].windowNumber)
+            guard let id = CGWindowID(exactly: windows[1].windowNumber) else { return "Invalid window number" }
+            NSLog("Checking AX identity for %u", id)
             await app.windowService.exerciseOwnAXWindow(id)
             try? await Task.sleep(nanoseconds: 300_000_000)
             print("Real AX result: \(windows[1].frame) from \(second)")

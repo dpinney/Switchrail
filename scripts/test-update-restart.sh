@@ -6,6 +6,8 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 export NSUnbufferedIO=YES
 if ! dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104; then
+    echo "Relaunching the disposable window test to capture the abort point"
+    xcrun lldb --batch -o 'run' -k 'thread backtrace' -- dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104 || true
     sleep 5
     python3 - <<'DIAG'
 from pathlib import Path
