@@ -5,6 +5,8 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 export NSUnbufferedIO=YES
+export SHRINK_FIXTURE="$RUNNER_TEMP/SwitchrailFocusFixture"
+xcrun swiftc -parse-as-library scripts/FocusFixture.swift -o "$SHRINK_FIXTURE"
 if ! dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104; then
     echo "Relaunching the disposable window test to capture the abort point"
     xcrun lldb --batch -o 'run' -k 'thread backtrace' -- dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104 || true

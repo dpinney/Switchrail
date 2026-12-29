@@ -1362,13 +1362,5 @@ private extension CGRect {
 }
 
 extension WindowService {
-    func exerciseOwnAXWindow(_ id: CGWindowID) async {
-        let screens = WindowCommand.Display.current()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            commandQueue.async {
-                Self.shrinkFocusedWindow(owner: getpid(), expected: id, displays: screens, request: WindowRequest())
-                continuation.resume()
-            }
-        }
-    }
+    func verifyGrant() -> Bool { updateTrust() }
 }

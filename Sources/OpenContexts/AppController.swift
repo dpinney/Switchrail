@@ -1007,21 +1007,60 @@ extension AppController {
         guard !press(alternate), !press(shortcut) else { return "Disabled shortcut still active" }
         print("PASS: two live AppKit windows, 6 presses, minimum size, focus change, custom binding, disabled binding, saved settings")
         NSLog("Focus test step 12")
-        let grant = AXIsProcessTrusted()
-        NSLog("Accessibility trust=%d, key window number=%ld", Int32(grant ? 1 : 0), windows[1].windowNumber)
-        if grant {
-            windows[1].setFrame(second, display: true)
-            guard let id = CGWindowID(exactly: windows[1].windowNumber) else { return "Invalid window number" }
-            NSLog("Checking AX identity for %u", id)
-            await app.windowService.exerciseOwnAXWindow(id)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            print("Real AX result: \(windows[1].frame) from \(second)")
-            guard windows[1].frame.width == 470, windows[1].frame.height == 342, windows[0].frame == now else {
-                return "AX check failed with granted permission"
-            }
-        } else {
-            print("No Accessibility grant on this runner. No system-wide tap or external-window edits requested.")
+        return await verifyExternalShrink(app)
+    }
+
+    static func verifyExternalShrink(_ app: AppController) async -> String? {
+        guard AXIsProcessTrusted() else {
+            NSLog("Host lacks Accessibility. No access changes were requested.")
+            return nil
         }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let helper = Process()
+        guard let path = ProcessInfo.processInfo.environment["SHRINK_FIXTURE"] else { return "Missing fixture binary" }
+        helper.executableURL = URL(fileURLWithPath: path)
+        helper.arguments = [folder.path]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try helper.run()
+        } catch { return "Launch failed: \(error)" }
+        defer { if helper.isRunning { helper.terminate() } }
+        func sample(expect: Int, width: Double, height: Double) async -> [Double]? {
+            var last = ""
+            for _ in 0..<60 {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                guard let raw = try? String(contentsOf: folder.appendingPathComponent("frames"), encoding: .utf8) else { continue }
+                last = raw
+                let r = raw.split(separator: ",").compactMap { Double($0) }
+                if r.count == 9 && r[0] == Double(expect) && r[3 + expect*4] == width && r[4 + expect*4] == height {
+                    NSLog("Fixture frames %@", raw)
+                    return r
+                }
+            }
+            NSLog("Last sampled frames %@", last)
+            return nil
+        }
+        app.settings.resetShortcuts()
+        app.applyShortcutSettings()
+        guard app.windowService.verifyGrant(), let original = await sample(expect: 0, width: 600, height: 400)
+        else { return "Waiting for an active fixture" }
+        func press() -> Bool {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == helper.processIdentifier else { return false }
+            let k = KeyboardShortcut.shrinkActiveWindow
+            return app.shortcuts.smokePress(k.keyCode, flags: k.modifiers)
+        }
+        for (w,h) in [(540.0,360.0),(486.0,324.0),(470.0,292.0),(470.0,263.0),(470.0,260.0),(470.0,260.0)] {
+            guard press(), let s = await sample(expect: 0, width: w, height: h),
+                  abs(s[1] - original[1]) <= 1.5, abs(s[2] - original[2]) <= 1.5,
+                  s[5...] == original[5...] else { return "External AX mismatch at \(w) by \(h)" }
+        }
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        try? Data().write(to: folder.appendingPathComponent("next"))
+        guard await sample(expect: 1,width: 600,height:400) != nil,
+              press(), press(), let last = await sample(expect: 1, width: 486, height: 324),
+              last[3] == 470 && last[4] == 260 else { return "New focused AX window/rapid presses failed" }
+        NSLog("PASS: genuine external AX writes to a second process, app minimum, two key windows and rapid presses")
         return nil
     }
 }
