@@ -1,22 +1,36 @@
-name: Test Switchrail restart
+name: Check native Mission Control labels on disposable Macs
 
-on:
-  # Also runs automatically as a release gate in mac-checks.yml.
-  workflow_dispatch:
+on: workflow_dispatch
 
 permissions:
   contents: read
 
 jobs:
-  restart:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Build the disposable fixture and test the restart
+      - name: Run the public API probe with the host's existing grants
         run: |
-          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
-          ditto -c -k --keepParent dist/Switchrail.app dist/Switchrail.zip
-          bash scripts/test-update-restart.sh
+          set -euo pipefail
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+          sw_vers
+          defaults read com.apple.dock expose-group-apps || true
+          mkdir "$RUNNER_TEMP/mission-proofs"
+          xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs"
+      - name: Save synthetic window proofs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mission-${{ matrix.os }}
+          path: ${{ runner.temp }}/mission-proofs/*.png
+          retention-days: 1
+          if-no-files-found: warn
