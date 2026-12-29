@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26-intel]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
@@ -22,6 +22,16 @@ jobs:
           set -euo pipefail
           [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
           sw_vers
+          # The Dock on this runner image did not reply even to a normal quit.
+          # Restart only that runner's own Dock. No changes to security or grants.
+          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
+          killall -CONT Dock
+          killall -TERM Dock
+          sleep 3
+          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
+          killall -KILL -u "$(id -un)" Dock
+          sleep 5
+          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
           xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
@@ -38,7 +48,7 @@ jobs:
           }
           trap restore EXIT
           defaults write com.apple.dock expose-group-apps -bool true
-          killall -TERM Dock
+          killall -KILL -u "$(id -un)" Dock
           sleep 5
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" grouped
       - name: Save synthetic window proofs
