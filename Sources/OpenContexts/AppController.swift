@@ -1051,14 +1051,19 @@ extension AppController {
             return app.shortcuts.smokePress(k.keyCode, flags: k.modifiers)
         }
         for (w,h) in [(540.0,360.0),(486.0,324.0),(470.0,292.0),(470.0,263.0),(470.0,260.0),(470.0,260.0)] {
-            guard press(), let s = await sample(expect: 0, width: w, height: h),
+            guard press() else { return "Missed external shortcut" }
+            await app.windowService.waitForShrinkWrites()
+            guard let s = await sample(expect: 0, width: w, height: h),
                   abs(s[1] - original[1]) <= 1.5, abs(s[2] - original[2]) <= 1.5,
                   s[5...] == original[5...] else { return "External AX mismatch at \(w) by \(h)" }
         }
         try? await Task.sleep(nanoseconds: 250_000_000)
         try? Data().write(to: folder.appendingPathComponent("next"))
         guard await sample(expect: 1,width: 600,height:400) != nil,
-              press(), press(), let last = await sample(expect: 1, width: 486, height: 324),
+              press(), press() else { return "Missed quick external shortcuts" }
+        await app.windowService.waitForShrinkWrites()
+        guard let last = await sample(expect: 1, width: 486, height: 324),
+              abs(last[5] - original[5]) <= 1.5, abs(last[6] - original[6]) <= 1.5,
               last[3] == 470 && last[4] == 260 else { return "New focused AX window/rapid presses failed" }
         try? Data().write(to: folder.appendingPathComponent("fixed"))
         try? await Task.sleep(nanoseconds: 350_000_000)

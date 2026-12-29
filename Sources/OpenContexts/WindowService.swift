@@ -1355,4 +1355,11 @@ private extension CGRect {
 
 extension WindowService {
     func verifyGrant() -> Bool { updateTrust() }
+    func waitForShrinkWrites() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            commandQueue.async { continuation.resume() }
+        }
+        // The external fixture records its accepted frame on a 50 ms timer.
+        try? await Task.sleep(nanoseconds: 160_000_000)
+    }
 }

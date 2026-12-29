@@ -7,24 +7,7 @@ set -euo pipefail
 export NSUnbufferedIO=YES
 export SHRINK_FIXTURE="$RUNNER_TEMP/SwitchrailFocusFixture"
 xcrun swiftc -parse-as-library scripts/FocusFixture.swift -o "$SHRINK_FIXTURE"
-if ! dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104; then
-    echo "Relaunching the disposable window test to capture the abort point"
-    xcrun lldb --batch -o 'run' -k 'thread backtrace' -- dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104 || true
-    sleep 5
-    python3 - <<'DIAG'
-from pathlib import Path
-import json
-for p in (Path.home()/'Library/Logs/DiagnosticReports').glob('Switchrail*.ips'):
-    r = json.loads(p.read_text().split('\n',1)[1])
-    print(p.name,r.get('exception'),r.get('termination'),r.get('asi'))
-    for t in r.get('threads',[]):
-        if not t.get('triggered'): continue
-        print(t.get('name',''),t.get('queue',''))
-        for f in t.get('frames',[])[:36]:
-            print(r['usedImages'][f['imageIndex']].get('name'), f.get('symbol'), f.get('symbolLocation'))
-DIAG
-    exit 1
-fi
+dist/Switchrail.app/Contents/MacOS/Switchrail --check-shrink-104
 source "$(dirname "$0")/test-sign-locally.sh" dist/Switchrail.zip
 unset -f open sleep
 
