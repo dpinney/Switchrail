@@ -17,7 +17,7 @@ struct SwitchrailRelease {
     let version = "1.0.4"
     let sha256: String
     static func check(currentVersion: String) async throws -> Self? {
-        guard currentVersion == "1.0.2" else { return nil }
+        guard currentVersion == "1.0.3" else { return nil }
         let bytes = try Data(contentsOf: fixture.appendingPathComponent("1.0.4.zip"))
         return Self(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
     }

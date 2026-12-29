@@ -1060,6 +1060,14 @@ extension AppController {
         guard await sample(expect: 1,width: 600,height:400) != nil,
               press(), press(), let last = await sample(expect: 1, width: 486, height: 324),
               last[3] == 470 && last[4] == 260 else { return "New focused AX window/rapid presses failed" }
+        try? Data().write(to: folder.appendingPathComponent("fixed"))
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        guard press() else { return "No fixture window for fixed-size test" }
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        guard let fixed = await sample(expect: 1, width: 486, height: 324), fixed == last else {
+            return "Resized a fixed-size window"
+        }
+        NSLog("PASS: external fixed-size window ignored")
         NSLog("PASS: genuine external AX writes to a second process, app minimum, two key windows and rapid presses")
         return nil
     }

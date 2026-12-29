@@ -5,6 +5,7 @@ import Foundation
 final class FocusFixture: NSObject, NSApplicationDelegate {
     var windows: [NSWindow] = []
     var timer: Timer?
+    var changed = false
     let directory = URL(fileURLWithPath: CommandLine.arguments[1])
     static func main() {
         let application = NSApplication.shared
@@ -37,6 +38,12 @@ final class FocusFixture: NSObject, NSApplicationDelegate {
         guard NSApp.isActive else { return }
         if FileManager.default.fileExists(atPath: directory.appendingPathComponent("next").path),
            NSApp.keyWindow !== windows[1] { windows[1].makeKeyAndOrderFront(nil) }
+        if !changed && FileManager.default.fileExists(atPath: directory.appendingPathComponent("fixed").path) {
+            changed = true
+            windows[1].styleMask.remove(.resizable)
+            windows[1].minSize = windows[1].frame.size
+            windows[1].maxSize = windows[1].frame.size
+        }
         guard let index = windows.firstIndex(where: { NSApp.keyWindow === $0 }) else { return }
         let rows = [String(index)] + windows.flatMap { w in
             [w.frame.midX,w.frame.midY,w.frame.width,w.frame.height].map { String(Double($0)) }

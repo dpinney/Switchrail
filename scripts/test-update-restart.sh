@@ -66,9 +66,9 @@ package_fixture() {
     codesign --force --sign - "$bundle"
     ditto -c -k --keepParent "$bundle" "$fixture/$1.zip"
 }
-package_fixture 1.0.2
+package_fixture 1.0.3
 package_fixture 1.0.4
-install_switchrail "$fixture/1.0.2.zip" "$(digest "$fixture/1.0.2.zip")" "$apps" "$state" "$test_keychain" <<<"1"
+install_switchrail "$fixture/1.0.3.zip" "$(digest "$fixture/1.0.3.zip")" "$apps" "$state" "$test_keychain" <<<"1"
 cp "$state/identity" "$fixture/before"
 "$target/Contents/MacOS/Switchrail" &
 first_pid=$!
