@@ -1,4 +1,4 @@
-import Foundation
+import CoreGraphics
 
 /// One press uses the current window frame, in the same coordinate system as the usable screen.
 public struct WindowShrink {
