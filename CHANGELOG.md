@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → General → Mission Control** can show window titles, app names and icons on native thumbnails, including when app grouping is off. Labels are optional and click-through. They use the existing Accessibility permission.
+
+### 更新
+
+- 在「设置 → 通用 → Mission Control」中可开启窗口标题、应用名称和图标。关闭按应用分组时同样有效。标签不拦截点击，仅使用已有的辅助功能权限。
+
 ## [1.0.4] - 2026-12-29
 
 ### Added

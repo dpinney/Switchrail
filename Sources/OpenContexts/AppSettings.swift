@@ -122,6 +122,7 @@ final class AppSettings: ObservableObject {
     @Published private(set) var switcherGroupsEnabled: Bool
     @Published private(set) var startsInGroupMode: Bool
     @Published private(set) var hideMenuBarIcon: Bool
+    @Published private(set) var missionControlLabels: Bool
     @Published private(set) var showWindowsFromAllDesktops: Bool
     @Published private(set) var switcherDisplayMode: SwitcherDisplayMode
 
@@ -160,6 +161,11 @@ final class AppSettings: ObservableObject {
         defaults.set(hidden, forKey: "hideMenuBarIcon")
     }
 
+    func setMissionControlLabels(_ enabled: Bool) {
+        missionControlLabels = enabled
+        defaults.set(enabled, forKey: "missionControlLabels")
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         centerKeyboardSidebar = defaults.object(forKey: "centerKeyboardSidebar") as? Bool ?? true
@@ -186,6 +192,7 @@ final class AppSettings: ObservableObject {
         }
         let allWindows = loadShortcut("allWindowsShortcut", fallback: .allWindows)
         hideMenuBarIcon = defaults.bool(forKey: "hideMenuBarIcon")
+        missionControlLabels = defaults.bool(forKey: "missionControlLabels")
         let currentApp = loadShortcut("currentAppShortcut", fallback: .currentApp)
         let conflict = allWindows.conflicts(with: currentApp)
         allWindowsShortcut = conflict ? .allWindows : allWindows
@@ -507,6 +514,11 @@ final class AppSettings: ObservableObject {
         guard AppSettings(defaults: defaults).hideMenuBarIcon else { return false }
         initial.setHideMenuBarIcon(false)
         guard !AppSettings(defaults: defaults).hideMenuBarIcon else { return false }
+        guard !initial.missionControlLabels else { return false }
+        initial.setMissionControlLabels(true)
+        guard AppSettings(defaults: defaults).missionControlLabels else { return false }
+        initial.setMissionControlLabels(false)
+        guard !AppSettings(defaults: defaults).missionControlLabels else { return false }
         initial.setShowWindowsFromAllDesktops(true)
         guard AppSettings(defaults: defaults).showWindowsFromAllDesktops else { return false }
         initial.setShowWindowsFromAllDesktops(false)

@@ -53,17 +53,23 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 @main @MainActor
 final class Probe: NSObject, NSApplicationDelegate {
     var windows:[NSWindow]=[]
-    let labels = MissionControlLabels()
+    let app = Process()
     var errors = [String]()
     var variant:String { CommandLine.arguments[2] }
-    var badges:[NSWindow] { NSApp.windows.filter { $0 is NSPanel && $0.level == .statusBar && $0.isVisible } }
+    var badges:[CGRect] {
+        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+        return raw.compactMap { row -> CGRect? in
+            guard row[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+                  row[kCGWindowLayer as String] as? Int == NSWindow.Level.statusBar.rawValue,
+                  let box=row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation:box as CFDictionary),
+                  (rect.height==20 || rect.height==44) else {return nil}
+            return rect
+        }
+    }
     func check(_ condition:Bool,_ name:String){
         if condition { note("PASS: "+name) }
         else { note("FAIL: "+name); errors.append(name) }
-    }
-    func badgeFrame(_ panel:NSWindow) -> CGRect {
-        let frame=panel.frame
-        return CGRect(x:frame.minX,y:(NSScreen.screens.first?.frame.maxY ?? 1080)-frame.maxY,width:frame.width,height:frame.height)
     }
     func click(_ p:CGPoint) {
         for kind:CGEventType in [.mouseMoved,.leftMouseDown,.leftMouseUp] {
@@ -100,11 +106,11 @@ final class Probe: NSObject, NSApplicationDelegate {
             w.backgroundColor=colors[i]
             let rect = CGRect(x:135+i*70, y:112+i*70, width: 790+i*20, height: 580-i*20)
             w.setFrame(rect,display:true)
-            let text=NSTextField(labelWithString:"\(i+1) \(title)")
+            let text=NSTextField(labelWithString:"Window \(i+1)")
             text.font = .boldSystemFont(ofSize:44)
             text.textColor = .white
             text.sizeToFit()
-            text.setFrameOrigin(NSPoint(x:40,y:120))
+            text.setFrameOrigin(NSPoint(x:40,y:320))
             w.contentView?.addSubview(text)
             w.orderFront(nil)
             windows.append(w)
@@ -149,24 +155,31 @@ final class Probe: NSObject, NSApplicationDelegate {
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
     func go() async {
         note("Variant "+variant)
-        labels.setEnabled(true)
-        await pause(1000)
+        guard let binary=ProcessInfo.processInfo.environment["PROBE_EXE"] else {exit(1)}
+        app.executableURL=URL(fileURLWithPath:binary)
+        app.arguments=["-SwitchrailAutomaticUpdates","NO","-sidebarMode","always"] + (variant=="disabled" ? [] : ["-missionControlLabels","YES"])
+        do {try app.run()} catch {note("Failed to run app \(error)");exit(1)}
+        await pause(2600)
+        NSApp.activate(ignoringOtherApps:true)
+        windows[0].makeKeyAndOrderFront(nil)
+        await pause(500)
+        check(app.isRunning,"Real Switchrail started pid=\(app.processIdentifier)")
         await snapshot("desktop")
         check(badges.isEmpty,"Ordinary desktop clear")
         run("/usr/bin/open",["-a","Mission Control"])
         await pause(1100)
         await snapshot("mission",sc:true)
-        if variant=="off" { check(badges.count>=4,"Each test window has a badge") }
-        else { check(!badges.isEmpty,"Visible grouped badges") }
-        for badge in badges {
-            note("Badge at "+desc(badgeFrame(badge)))
-            check(badge.ignoresMouseEvents && !badge.canBecomeKey && !badge.canBecomeMain,"Click-through, nonactivating")
+        if variant=="disabled" {
+            check(app.isRunning && badges.isEmpty, "The installed default leaves native Mission Control alone")
+            key(53)
+            await pause(800)
+            app.terminate()
+            await pause(950)
+            exit(errors.isEmpty ? 0 : 1)
         }
-        labels.setEnabled(false)
-        check(badges.isEmpty,"Toggle off removes badges immediately")
-        labels.setEnabled(true)
-        await pause(500)
-        check(!badges.isEmpty,"Enabling during Mission Control")
+        if variant=="off" { check(badges.count==5,"Four fixture windows and TextEdit have five separate labels") }
+        else { check(!badges.isEmpty,"Visible grouped badges") }
+        for badge in badges { note("Badge at "+desc(badge)) }
         key(53)
         await pause(850)
         await snapshot("cancel")
@@ -209,16 +222,25 @@ final class Probe: NSObject, NSApplicationDelegate {
             if let window=raw.first(where:{ $0[kCGWindowNumber as String] as? Int == id }),
                let box = window[kCGWindowBounds as String] as? NSDictionary,
                let frame = CGRect(dictionaryRepresentation:box as CFDictionary),
-               let badge = badges.first(where: { frame.contains(badgeFrame($0)) }) {
-                let rect=badgeFrame(badge)
+               let badge = badges.first(where: { frame.contains($0) }) {
+                let rect=badge
                 click(CGPoint(x:rect.midX,y:rect.midY))
                 await pause(1100)
                 await snapshot("selected",sc:true)
                 check(NSApp.keyWindow === windows[2],"Click through duplicate label selects the right native window")
                 check(badges.isEmpty,"Selection clears badges")
+                let before=windows[2].frame
+                key(27,[.maskControl,.maskAlternate,.maskCommand])
+                await pause(950)
+                let after=windows[2].frame
+                note("Focused geometry "+desc(before)+" -> "+desc(after))
+                check(abs(after.width - before.width*0.90)<2 && abs(after.height - before.height*0.90)<2,"Shrink shortcut works after native selection")
+                check(badges.isEmpty,"Resize on desktop is free of labels")
             } else { check(false,"Hit target for duplicate label") }
         }
-        labels.setEnabled(false)
+        check(app.isRunning,"Switchrail still running after test")
+        app.terminate()
+        await pause(1000)
         exit(errors.isEmpty ? 0 : 1)
     }
 }

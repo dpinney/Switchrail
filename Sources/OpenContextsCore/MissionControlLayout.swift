@@ -35,7 +35,8 @@ public enum MissionControlLayout {
         /// Translate once, using the primary screen's top even on displays to its left or above it.
         public func frame(width: CGFloat, primaryTop: CGFloat) -> CGRect {
             let height: CGFloat = visible.height >= 48 ? 44 : 20
-            let gap = min(14, (visible.height - height) / 2)
+            // Leave the bottom edge free for the native app icon in a grouped stack.
+            let gap = min(28, (visible.height - height) / 2)
             let width = min(width, visible.width - 8)
             return CGRect(x: (visible.midX - width / 2).rounded(),
                           y: (primaryTop - visible.maxY + gap).rounded(),

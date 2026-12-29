@@ -78,21 +78,53 @@ private enum MissionControlReader {
 }
 
 @MainActor
-final class MissionControlLabels {
+final class MissionControlLabels: NSObject {
     private var polling: Task<Void, Never>?
     private var expiration: Task<Void, Never>?
     private var panels: [CGWindowID: MissionLabelPanel] = [:]
     private var current: [MissionControlLayout.Label] = []
+    private var enabled = false
+    private var sleeping = false
+    private var inactive = false
+
+    override init() {
+        super.init()
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(environmentChanged(_:)),
+                                                            name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged(_:)),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func environmentChanged(_ notification: Notification) {
+        switch notification.name {
+        case NSWorkspace.screensDidSleepNotification: sleeping = true
+        case NSWorkspace.screensDidWakeNotification: sleeping = false
+        case NSWorkspace.sessionDidResignActiveNotification: inactive = true
+        case NSWorkspace.sessionDidBecomeActiveNotification: inactive = false
+        default: break
+        }
+        if enabled { restart() }
+    }
 
     func setEnabled(_ enabled: Bool) {
+        self.enabled = enabled
+        restart()
+    }
+
+    private func restart() {
         polling?.cancel()
         polling = nil
         hide()
-        guard enabled else { return }
+        guard enabled, !sleeping, !inactive else { return }
         // The Dock doesn't consistently announce entry. The idle probe only checks
         // its immediate children. Never block the switcher on another process.
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                let started = ProcessInfo.processInfo.systemUptime
                 let labels: [MissionControlLayout.Label]
                 if let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first {
                     labels = await MissionControlReader.read(dock: dock.processIdentifier)
@@ -100,7 +132,8 @@ final class MissionControlLabels {
                     labels = []
                 }
                 guard !Task.isCancelled, self != nil else { return }
-                self?.present(labels)
+                let age = ProcessInfo.processInfo.systemUptime - started
+                self?.present(age < 0.3 ? labels : [])
                 try? await Task.sleep(nanoseconds: labels.isEmpty ? 240_000_000 : 70_000_000)
             }
         }
@@ -117,16 +150,18 @@ final class MissionControlLabels {
             try? await Task.sleep(nanoseconds: 300_000_000)
             if !Task.isCancelled { self?.hide() }
         }
-        guard labels != current else { return }
+        guard labels != current || panels.count != labels.count else { return }
         current = labels
         var next: [CGWindowID: MissionLabelPanel] = [:]
         for label in labels {
             let id = label.window.id
-            guard let app = NSRunningApplication(processIdentifier: label.window.pid),
-                  let name = app.localizedName, let icon = app.icon else { continue }
+            guard let app = NSRunningApplication(processIdentifier: label.window.pid), !app.isTerminated,
+                  let name = app.localizedName,
+                  let icon = app.icon ?? app.bundleURL.map({ NSWorkspace.shared.icon(forFile: $0.path) }) else { continue }
             let panel = panels[id] ?? MissionLabelPanel()
-            panel.show(label, appName: name, icon: icon, primaryTop: primary.frame.maxY)
-            next[id] = panel
+            if panel.show(label, appName: name, icon: icon, primaryTop: primary.frame.maxY) {
+                next[id] = panel
+            }
         }
         for (id, panel) in panels where next[id] == nil { panel.orderOut(nil) }
         panels = next
@@ -182,7 +217,7 @@ private final class MissionLabelPanel: NSPanel {
         contentView = badge
     }
 
-    func show(_ label: MissionControlLayout.Label, appName: String, icon: NSImage, primaryTop: CGFloat) {
+    func show(_ label: MissionControlLayout.Label, appName: String, icon: NSImage, primaryTop: CGFloat) -> Bool {
         let compact = label.visible.height < 48
         let title = label.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let single = compact || title.isEmpty || title == appName
@@ -194,6 +229,7 @@ private final class MissionLabelPanel: NSPanel {
         let left: CGFloat = compact ? 24 : 46
         let textWidth = max(titleField.intrinsicContentSize.width, appField.intrinsicContentSize.width)
         let rect = label.frame(width: min(300, ceil(textWidth) + left + 14), primaryTop: primaryTop)
+        guard NSScreen.screens.contains(where: { $0.frame.contains(rect) }) else { return false }
         setFrame(rect, display: false)
         contentView?.layer?.cornerRadius = compact ? 8 : 12
         iconView.image = icon
@@ -203,5 +239,6 @@ private final class MissionLabelPanel: NSPanel {
         titleField.frame = NSRect(x: left, y: compact ? 3 : (single ? 13 : 21), width: width, height: compact ? 14 : 17)
         appField.frame = NSRect(x: left, y: 6, width: width, height: 14)
         if !isVisible { orderFrontRegardless() }
+        return true
     }
 }

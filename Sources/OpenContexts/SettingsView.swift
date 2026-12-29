@@ -225,6 +225,19 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.checkbox)
             }
+            settingsRow("Mission Control") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(L10n.text("Show window titles, app names and icons", language: language), isOn: Binding(
+                        get: { settings.missionControlLabels }, set: settings.setMissionControlLabels
+                    ))
+                    .toggleStyle(.checkbox)
+                    if settings.missionControlLabels && !windowService.hasAccessibility {
+                        Text(L10n.format("Enable %@ for window labels.",
+                                         L10n.text(AccessibilitySettings.paneTitle, language: language), language: language))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
             settingsRow("Language") {
                 Picker(L10n.text("Language", language: language), selection: Binding(
                     get: { settings.language }, set: settings.setLanguage
@@ -562,9 +575,10 @@ struct SettingsView: View {
         settings.setSwitcherPreviewMode(.live)
         settings.setShowWindowsFromAllDesktops(true)
         settings.setSwitcherDisplayMode(.focusedDisplay)
+        settings.setMissionControlLabels(true)
         for language in AppLanguage.allCases where language != .system {
             settings.setLanguage(language)
-            for page in [SettingsPage.bar, .rail, .layout, .shortcuts, .keyGuide] {
+            for page in [SettingsPage.general, .bar, .rail, .layout, .shortcuts, .keyGuide] {
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)

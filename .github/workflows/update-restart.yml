@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -25,11 +25,14 @@ jobs:
           uname -m
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
-          xcrun swiftc -parse-as-library -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
-          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/MissionProbe"
+          SIGNING_MODE=adhoc bash scripts/build-app.sh debug
+          export PROBE_EXE="$PWD/dist/Switchrail.app/Contents/MacOS/Switchrail"
+          codesign --verify --strict --deep dist/Switchrail.app
+          xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
           printf '%s\n' 'Mission Control labels' 'An ordinary window from another application' > "$RUNNER_TEMP/North report.txt"
           open -a TextEdit "$RUNNER_TEMP/North report.txt"
           sleep 2
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" disabled
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" off
           # The host is a fresh, disposable VM. Exercise the ordinary Mission Control user option.
           original=$(defaults read com.apple.dock expose-group-apps 2>/dev/null || echo unset)

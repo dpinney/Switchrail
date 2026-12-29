@@ -76,6 +76,9 @@
 "No windows in this group" = "このグループにウィンドウはありません";
 "Menu bar" = "メニューバー";
 "Hide menu bar icon" = "メニューバーのアイコンを非表示";
+"Mission Control" = "Mission Control";
+"Show window titles, app names and icons" = "ウインドウのタイトル、アプリ名、アイコンを表示";
+"Enable %@ for window labels." = "ラベルの表示には「%@」を許可してください。";
 "While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings." = "アイコンが非表示のときは、アプリケーションフォルダまたは Spotlight から Switchrail をもう一度開くと設定が表示されます。";
 "Startup" = "起動";
 "Open at login" = "ログイン時に開く";
