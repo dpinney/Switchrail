@@ -2,104 +2,67 @@
 
 <h1 align="center"><img src="assets/AppIcon.png" alt="Switchrail icon" width="48" height="48" align="absbottom"> Switchrail — Free, open-source Mac window switcher</h1>
 
-Switchrail is a **free, open-source window switcher for macOS** with app-name and window-title search, a persistent app bar, and saved window groups. Use `⌘Tab` to switch between individual windows, organize them by task in the sidebar, and customize your keyboard shortcuts. All features are included, with no account or subscription.
+Switchrail is a free, open-source window switcher for macOS. No account or subscription is required. **Switch Bar** lists windows at the screen edge. **Switch Rail** opens the same windows with `⌘Tab`. They share groups, pins and saved order. You can choose how each looks and behaves.
 
 [Download the Mac installer](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip) · [Original Open Contexts project](https://github.com/zshnb/open-contexts)
 
-## In this fork
+## One window list, two views
 
-**Press ⌘Tab and keep holding ⌘.** Tab cycles through windows. Release ⌘ to switch. To act on the highlighted window, press **P** to pin, **M** to minimize, **H / L** to tile or **?** for help. Release ⌘ after a pin, move or window adjustment to dismiss the list. Press Tab again before releasing to switch to another window.
+Press **⌘Tab** and keep holding **⌘**. Tab cycles through windows. Release ⌘ to switch. Press **P** to pin, **M** to minimize, **H / L** to tile or **?** for help. After a pin, move or window adjustment, release ⌘ to dismiss the list or press Tab to keep switching. **⌘W** asks the selected window to close.
 
-The solid vermilion highlight shows the keyboard target. A light tint and short marker identify the current window. Hover adds neutral shading. Full rows remain clickable, including the clear space around each highlight.
+The solid vermilion highlight marks the keyboard selection. A lighter tint and a short line mark the active window. Switchrail shows individual windows, including minimized and hidden ones, and reads app notification badges from the Dock when available.
 
-**To search, press S or / first.** You can then release ⌘ and type any name, including letters used for commands. Return opens a match and Escape cancels. While cycling, **⌘W asks the selected window to close**. This is a change from the automatic type-to-filter behavior before 0.12.
+**To search**, press **S** or **/** in Switch Rail. Release ⌘ and type an app name or window title. Return opens the match and Escape cancels.
 
-**Switcher width.** Go to **Settings → Sidebar → Quick Switch → Switcher width** to give long window titles more room in `⌘Tab`. Choose 20–80% of each display’s usable width. The reset arrow restores 35%. On narrow screens the switcher keeps enough room for search. This setting leaves the edge sidebar’s width alone.
+### Settings
 
-In **Settings → Sidebar → Quick Switch**, choose whether to center the sidebar and set the zoom to 100%, 125% or 150%. The default is centered at 125%. Escape restores your edge placement, size and visibility. A bottom bar stays horizontal.
+| Pane | What you can change |
+| --- | --- |
+| **General** | Open at login, the menu bar icon and language. Check permissions, restart shortcuts or report a bug on GitHub. |
+| **Switch Bar** | Keep it visible, show it on hover or turn it off. Choose **One list** or **Grouped** and decide whether to show Ungrouped and the New Group button. |
+| **Switch Rail** | Adjust width, zoom, centering, displays, desktops and group navigation for `⌘Tab`. |
+| **Layout** | Preview the left, right and bottom edges, vertical alignment, and icons with or without titles. Adjust Switch Bar width when titles appear at the left or right. |
+| **Shortcuts** | Record the all-windows and current-app shortcuts and the key for group mode. |
+| **Key Guide** | See which keys work in the current layout. The arrows follow the selected edge. |
+| **Updates** | Check for updates or turn automatic installation on or off. |
 
-Choose **Settings → Sidebar Layout** to place the sidebar on the left, right or bottom. The sidebar lists windows and their groups. Closing an app’s last window removes its last row.
+**Width.** Go to **Settings → Switch Rail → Width** to choose 20–80% of the usable width of each display. The reset arrow restores 35%. Zoom defaults to 125%. Turn off **Center on screen** to use the edge set in **Layout**. Switch Bar has its own width of 94–376 points, with a default of 188.
 
-**Settings → Sidebar Shortcuts** shows the commands for your current layout. Choose **Shortcuts** to record the shortcuts that open the switcher.
+**Window order.** Switch Bar starts in saved order. Switch Rail starts with the most recent window first. Dragging or pinning turns on saved order in the view you edited. Hiding pins or groups keeps the underlying data.
 
-Use **Settings → Sidebar** to customize quick switching separately from the regular sidebar. Both use the same windows, pins and groups.
+**App names.** Turn on **Show app names** in either pane for titles like *Field notes · Notes*. Narrow lists, previews and the bottom edge place the app name below the title. Names are on by default at the bottom and off at the sides. For an icons-only Switch Bar, first choose **Layout → Display → Icons and titles**.
 
-| Setting | At the edge | Quick Switch |
-| --- | --- | --- |
-| Window order | Saved order by default | Most recent first by default |
-| Groups | Show sections or one continuous list | Enable group navigation and optionally start inside the current group |
-| Pins | Show or hide pin icons | Show or hide pin icons |
-| Show app names | After the window title | After the window title |
-| Previews | Off, Snapshot or Live | Off, Snapshot or Live |
+**Previews.** On macOS 14 or later, choose **Snapshot** or **Live** separately in each pane and grant Screen Recording. Both default to **Off**. Snapshot refreshes when the list appears. Live keeps refreshing visible thumbnails and can use more energy. Switchrail keeps images in memory and clears them when the list hides. Each preview has a small app icon at the lower right. When a window cannot be captured, its icon appears alone. If you just granted access and still see icons, quit and reopen Switchrail.
 
-**Show app names.** Turn this on in **Settings → Sidebar** for either view to see *Field notes · Notes*. The app name moves below the title in narrow lists, preview rows and the bottom bar. It defaults to on for the bottom bar and off for sidebars. For an icons-only sidebar, first choose **Sidebar Layout → Display → Icons and titles**. App names work without Screen Recording.
+**Bug reports.** Choose **Settings → General → Report a bug on GitHub**. On click, Switchrail checks whether this fork accepts issues. When it does, the form opens in your browser. You choose what to submit. The app sends no window titles, screenshots or diagnostics. If the issue tracker is unavailable, the link below the message opens this repository.
 
-**Fast edge switching.** For a reliable corner target, choose a left or right sidebar and **Settings → Sidebar Layout → Vertical alignment → Bottom**. New installations default to bottom alignment. Each window owns the full width of its row, including the margin around the highlight. The plus shares the Ungrouped heading. When that heading is hidden or empty, the button moves to the beginning. The last item reaches the usable edge. A visible Dock can reserve that space. To keep a real window last, avoid trailing empty groups.
+**Edges.** Choose **Layout → Vertical alignment → Bottom** for a corner target. The entire window row is clickable. To put a window at the corner, keep empty groups away from the end of the list. A visible Dock can reserve the corner. At the bottom edge, Switch Bar uses compact icons if titles no longer fit. Switch Rail keeps titles visible and scrolls to the selection.
 
-**Bottom bar.** Click anywhere along the full height of a tile. Short titles leave more room for long titles. The edge bar switches to compact icons when titles no longer fit. In `⌘Tab`, titles stay visible and the bar scrolls to the selection. Scroll with the mouse wheel or trackpad to reach overflow. The sidebar uses native Liquid Glass on macOS 26 with the current SDK and falls back to the system visual effect on older versions.
-
-**Arrange once.** Right-click a window to pin it in its group. Drag a window to change its position. Either action enables saved order in the view you edited. A view set to most recent first continues to follow recency. Hiding pin icons or group headings keeps the underlying data. Restoring a pin after relaunch depends on identifying the same window again.
-
-**Editing in the switcher.** Open the switcher with `⌘Tab`. Right-click a row for **Pin** or **Move to Group**. Drag in the unfiltered list on your current desktop. A filtered search, current-app list or multi-desktop list protects the unseen order. Mouse editing keeps the panel open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately. Clicking outside any switcher session cancels it. An unmodified letter bound to group mode acts as text in persistent search, where the arrow keys control groups.
-
-**Previews** are off by default. On macOS 14 or later, open **Settings → Sidebar**. In the **Previews** row, set **Quick Switch** to **Snapshot** or **Live** and grant Screen Recording to Switchrail. Use **At the edge** separately for the regular sidebar. If you just granted access and still see icons, quit and reopen Switchrail.
-
-Quick Switch uses smaller thumbnails in both modes to leave more space for titles. Snapshot refreshes when the panel appears or you start a new switch. Live keeps refreshing visible thumbnails and can use more energy. The selected window gets priority. Switchrail keeps images in memory on this Mac and clears them when the panel hides. A small app icon sits at the lower right of each preview. When macOS cannot capture a window, the icon appears on its own.
-
-## Switch between windows on Mac
-
-- **Select a window directly.** macOS `⌘Tab` switches between apps; Switchrail lists individual windows in most recently used order, including multiple windows from the same app.
-- **Keep windows within reach.** Place the app bar on the left, right, or bottom edge of the screen, always visible or revealed when the pointer reaches the edge.
-- **Organize windows by task.** Create groups for coding, research, or chat. Drag windows into groups, pin their order, and retain your groups after restarting the app.
+**Editing in Switch Rail.** Right-click for **Pin** or **Move to Group**. To drag, use the unfiltered all-window list on your current desktop. Mouse editing keeps the list open when you release Command. Press Return to switch or Escape to dismiss. Edits take effect immediately.
 
 ## Switchrail in light and dark mode
 
 <p>
-  <img src="docs/screenshots/switchrail-sidebar-light.png" width="228" alt="Light sidebar with app names following the window titles and a pinned Terminal window">
+  <img src="docs/screenshots/switchrail-sidebar-light.png" width="228" alt="Light Switch Bar with app names following the window titles and a pinned Terminal window">
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark switcher with an app icon on each preview, Field notes selected and Safari active">
+  <img src="docs/screenshots/switchrail-switcher-dark.png" width="320" alt="Dark Switch Rail with an app icon on each preview, Field notes selected and Safari active">
 </p>
 
 The Mac is showing **Grid flexibility** in Safari. Releasing Command would open **Field notes** in Notes. Press M instead to minimize Notes and leave Safari active.
 
-![Bottom bar showing the shared Ungrouped heading and plus button, application names and an active window marker](docs/screenshots/switchrail-bottom-light.png)
+![Switch Bar at the bottom showing the shared Ungrouped heading and plus button, application names and an active window marker](docs/screenshots/switchrail-bottom-light.png)
 
-These AppKit renders use sample titles, simulated window contents and a solid background. The glass on your Mac reflects the desktop behind it.
+These AppKit renders use sample titles, simulated window contents and a solid background. On macOS 26, Liquid Glass reflects the desktop behind it. Earlier versions use the system visual effect.
 
-## Mac window switcher features
+## Saved window groups
 
-| Feature | How it works |
-| --- | --- |
-| Window switching | Displays and switches individual windows rather than apps, and tracks most recently used (MRU) order |
-| Screen edge sidebar | Supports the left, right, or bottom edge; always visible, shown on hover, or off; left and right sidebars can align to the top, center, or bottom; optionally shows icons alone or icons with titles |
-| Keyboard switcher | Defaults to `⌘Tab` for all windows and `Command + backtick` for the current app; both shortcuts are customizable in Settings; supports Shift for reverse switching, arrow keys, `Esc`, and releasing a shortcut modifier to confirm |
-| All desktops | Enable Settings → General → Show windows from all desktops to group the switcher by desktop. Current desktops appear first in recent order; other desktops follow in desktop order, with windows sorted by app and title |
-| Switcher display | Choose in Settings → General whether the window switcher appears on all displays, only on the primary display, or on the display with the focused window. All displays is the default |
-| Menu bar icon | Hide the icon in Settings → General. While it is hidden, open Switchrail again from Applications or Spotlight to show Settings |
-| Open at login | Turn on Settings → General → Open at login. A checkmark confirms macOS has enabled it. If prompted, click Open Login Items to approve Switchrail in System Settings. |
-| Keyboard commands | While holding the switcher modifier, press `?` for help or Return to keep the sidebar open for group editing. `Esc` dismisses the panel. |
-| Window search | Press `S` or `/` in the switcher, release the modifier and type an app name or title. Press Return to open the selected result. |
-| Search shortcut | Enable and customize the optional `⌥Space` shortcut in Settings → Shortcuts to start a search directly. |
-| Active window highlight | Marks the active window with a tint and a short line. A solid vermilion highlight shows the keyboard selection. |
-| Window activation | Attempts to restore minimized or hidden windows when activated |
-| Window information | Displays app icons, window titles, and notification badges readable from the system Dock |
-| Native macOS app | Built with Swift, AppKit and SwiftUI. Automatic updates with local signing. |
+Keep related windows together even when they belong to different apps. In Switch Bar, click **＋** to create a group. Right-click a heading to rename or delete it. Drag a window or a group heading to change its position. Empty custom groups remain visible. Ungrouped hides when empty.
 
-### Saved window groups
-
-Keep related windows together in the sidebar, even when they belong to different apps:
-
-- Create, rename, and delete groups; drag windows or groups to reorder them.
-- Right-click a window and select “Pin” to keep it at its current position in the group during automatic updates; drag it to change that position.
-- Restore group names and order after a restart, along with the group, order, and sidebar position of windows that can be matched.
-
-Saved groups organize the window list; they do not reopen apps or restore desktop window sizes and positions.
+Switchrail restores the groups, order and pins of windows it can identify after a restart. It leaves app launching and desktop window positions to macOS. Closing the last window removes the app from the list.
 
 ### Looking for a Contexts or AltTab alternative?
 
-Switchrail recreates the app bar and window switcher experience of [Contexts](https://contexts.co/) and adds saved custom window groups. It is worth considering if you want a free, open-source tool with a compact window title list and a persistent sidebar.
-
-Switchrail currently does not support trackpad switching gestures. Full-screen behavior still needs verification in more real-world environments. See the [Mac window switcher comparison](https://opencontexts.app/compare/) to choose a tool that fits your workflow.
+Switchrail builds on [Open Contexts](https://github.com/zshnb/open-contexts) with saved order, pins and separate settings for the two views. Trackpad switching gestures are unsupported. See the [Mac window switcher comparison](https://opencontexts.app/compare/) for other options.
 
 ## Install Switchrail
 
@@ -108,6 +71,8 @@ Requires macOS 13 or later on Apple silicon or Intel. The [source build](#build-
 1. Quit Switchrail and unzip [Switchrail-Installer.zip](https://github.com/dpinney/Switchrail/releases/latest/download/Switchrail-Installer.zip). Leave the inner **Switchrail.zip** closed beside the command file.
 2. Double-click **Install-Switchrail.command**. If you installed 0.10 with this installer, press Return to reuse your key. On first use, type `create` to generate a dedicated signing identity or select an existing identity by number. macOS may ask for permission to use the key.
 3. Open **Switchrail** in Applications. Check **Settings → General** for permission and shortcut status. You may need to approve the change from an ad hoc build once. **Show in Finder** identifies the running copy.
+
+If you hide the menu bar icon, open Switchrail again from Applications or Spotlight to show Settings.
 
 **Local signing.** The installer checks the packaged archive against its embedded SHA-256 and saves the previous app under `~/Library/Application Support/Switchrail/Local Signing/`. It keeps the dedicated private key in your login Keychain and records the certificate fingerprint and signing requirement separately. It stops if the saved signer is missing or the requirement changes. A Mac change, lost key, certificate change or privacy reset may require a new grant. Local signing does not provide Apple notarization. Gatekeeper can still block the download. Only use installers from sources you trust.
 
@@ -123,13 +88,13 @@ The installed helper verifies the bundle identity, signs the new copy in a stagi
 
 Keep Switchrail at `/Applications/Switchrail.app`. The saved key must be available in your login Keychain and your account needs write access to Applications. The most recent automatic backup is `~/Library/Application Support/Switchrail/Local Signing/Previous-Update.zip`. If you need it, quit Switchrail, unzip that backup and restore the signed app to Applications. Keep the signing settings and key. Use **Settings → Updates** to check again.
 
-## Use the sidebar from the keyboard
+## Use Switch Bar from the keyboard
 
-Start with **⌘Tab** or the current-app shortcut. Keep holding the modifier for commands. Press **Return** before releasing it to keep the selected window highlighted and continue with single keys. This reveals group headings, pins and the create button even on a hidden sidebar. On another desktop, Return switches to the window instead. The menu bar’s **Focus Sidebar** item opens the same controls on the display under the pointer. Press `Esc` to leave.
+Start with **⌘Tab** or the current-app shortcut. Keep holding the modifier for commands. Press **Return** before releasing it to keep the selected window highlighted and continue with single keys. This reveals group headings, pins and the create button even when Switch Bar is hidden. On another desktop, Return switches to the window instead. The menu bar’s **Focus Switch Bar** item opens the same controls on the display under the pointer. Press `Esc` to leave.
 
-The separate sidebar focus shortcut was retired in 0.12. Your old binding is free to use elsewhere. A custom group shortcut takes priority during a held switch.
+A custom group shortcut takes priority while switching. In the search field, an unmodified letter still types text.
 
-| Command | Left or right sidebar | Bottom bar |
+| Command | Left or right | Bottom |
 | --- | --- | --- |
 | Select a row | ↑ ↓ | ← → |
 | Jump between groups | ← → | ↑ ↓ |
@@ -139,7 +104,7 @@ The separate sidebar focus shortcut was retired in 0.12. Your old binding is fre
 - **J / K** select the next or previous item. **S** starts a search. The slash key works too while cycling.
 - **H / L** tile the selected window to the left or right half of its own display. **C** centers it. These commands respect the menu bar and Dock.
 - **M / U** minimize or restore. **Z / F** toggle native zoom or full screen. Some apps restrict these commands.
-- **N**, **G** and **R** work with the switcher modifier or on their own after you keep the sidebar open. **R** while cycling renames the selected window’s group.
+- **N**, **G** and **R** work while holding the modifier in Switch Rail or on their own in Switch Bar. **R** while cycling renames the selected window’s group.
 - While cycling, **Tab** and **Shift–Tab** select windows. After keeping the panel open they jump between group headings. **Home** and **End** select the first or last item.
 - **Space** activates the selection. **Return** also activates it once the panel is held open. On a group, this opens its most recent window on the current desktop.
 - **P** pins or unpins a window. Moving or pinning a window enables saved order in the view you edited. To reorder with Option and the arrow keys, use the all-window list on the current desktop.
@@ -147,30 +112,19 @@ The separate sidebar focus shortcut was retired in 0.12. Your old binding is fre
 - **⌘G** creates a group. **⇧⌘G** creates one containing the selected window. Select a group heading to rename it with **⌘R** or delete it with **⌘⌫** or **⌘W**. Deletion asks for confirmation and moves the windows to Ungrouped. They stay open.
 - **?** shows the commands for the current layout.
 
-## If Command–Tab does not show the switcher
+## If Command–Tab does not show Switch Rail
 
 1. Open two windows. Hold **Command**, tap **Tab** and keep holding **Command** to see the list. Release it to switch.
-2. Choose **Show Window Switcher** from Switchrail’s menu bar icon. This opens a list that stays open until you select a window or cancel. If it works, check **Settings → Shortcuts → All windows** and quit any other app that takes over the shortcut.
+2. Choose **Show Switch Rail** from Switchrail’s menu bar icon. This opens a list that stays open until you select a window or cancel. If it works, check **Settings → Shortcuts → All windows** and quit any other app that takes over the shortcut.
 3. In **Settings → General**, check the permission and shortcut status. If Apple’s app switcher appears, check the running copy with **Show in Finder**, approve Switchrail using the steps above and click **Restart Shortcuts**. If needed, quit and reopen Switchrail. Only previews need Screen Recording permission.
 
-## Usage
+## Switch Rail tips
 
-- `⌘Tab`: Open the switcher for all windows. Press `Tab` again to move forward or `⇧Tab` to move backward. The arrows follow the bar’s orientation.
-- `Command + backtick`: Open the switcher for windows of the current app.
-- Group mode: On the bottom bar, swap the horizontal and vertical arrows below. With the switcher open, press `←` or `→` to enter the highlighted window’s group. Keep holding the opening modifier. `Tab` and `⇧Tab` cycle within the group, `←` and `→` switch groups, and `⇧←` or `⇧→` returns to all windows. In Settings, choose the default view under Sidebar or record a single shortcut for entering and leaving group mode under Shortcuts.
-  Turn off **Groups** in the Quick Switch column of Sidebar to disable group mode while keeping sidebar groups.
-- Search: Open the switcher, press **S**, release the modifier, type an app name or window title, then press Return to switch. Matching ignores case and uses contiguous text. Combine terms with spaces, such as `chr context`. `Backspace` deletes characters. Clearing the query restores the list. When there are no matches, Return closes the list. Search accepts Unicode text delivered directly by the keyboard, including accented letters. A full input-method composition window is unavailable. Chinese names and titles also match full toneless pinyin, such as `weixin` or `weix` for 微信.
-- `Esc`: Cancel switching. After cycling, release a modifier key of the shortcut to activate the selected window (`⌘` by default).
-- Custom shortcuts: Click either shortcut in Settings, then press a combination using Command, Option, or Control and a key. Shift is reserved for reverse switching; Esc cancels recording. Changes take effect immediately and persist after restarting. “Restore defaults” restores `⌘Tab` and `Command + backtick`.
-- `＋` in the sidebar: Create a group.
-- Right-click a group title: Rename or delete the group.
-- Drag a window to move it into a group or change its order; drag a group title to reorder groups.
-- Group visibility: Hide Ungrouped and its windows or the New Group button in settings. Ungrouped hides automatically when empty; custom empty groups remain. Hiding does not delete groups or windows.
-- Menu bar settings: Place the sidebar on the left, right, or bottom, and choose always visible, show on hover, or off. Left and right sidebars support top, center, and bottom alignment. The keyboard switcher stays available while the sidebar is off; reopen settings from the menu bar to enable it. Settings persist across restarts.
-- Display options: Show app icons only, or icons and window titles. The bottom bar automatically compacts and scrolls when needed.
-- Sidebar width: Drag the slider in settings to resize left and right sidebars with titles from 94 to 376 points (default: 188). Changes apply immediately and persist across restarts. Bottom and icons-only layouts keep their existing widths.
-
-When testing, first quit other tools that take over `⌘Tab` to avoid global shortcut conflicts.
+- **Current app.** Press `Command + backtick` to cycle through windows in the current app. Hold Shift to reverse direction with either shortcut. Switch Rail works even with Switch Bar off.
+- **Groups.** Press ← or → to enter the highlighted window’s group. Tab and Shift–Tab cycle within it. ← and → change groups. Shift–← or Shift–→ returns to all windows. At the bottom edge, use ↑ and ↓ instead. Change **Enable groups** and **Start in group mode** in **Settings → Switch Rail**.
+- **Search.** Combine an app and a title with spaces, such as `chr context`. Matching ignores case. Clearing the query restores the list. Chinese names and titles also match toneless pinyin, such as `weixin` for 微信. The field accepts Unicode text typed directly from the keyboard. Input-method composition is unavailable.
+- **Displays and desktops.** **Show on** defaults to all displays. Choose the primary display or the display with the focused window to limit it to one. **Show windows from all desktops** puts the current desktop first, then groups other windows by desktop.
+- **Shortcuts.** In **Settings → Shortcuts**, click a shortcut and press a combination using Command, Option or Control and a key. Esc cancels recording. **Restore defaults** restores ⌘Tab, Command + backtick and the group arrows. The old global search shortcut is free for reassignment.
 
 ## Build from source
 
@@ -190,13 +144,13 @@ open dist/Switchrail.app
 
 The build script verifies that the signed identifier is `com.dpinney.Switchrail` and that the app name and executable are both `Switchrail`. To regenerate the icon from the SVG sources, run `bash scripts/render-icons.sh` on a Mac with Inkscape on your PATH.
 
-`--ui-self-check` requires a logged-in graphical session. It briefly creates and closes the sidebar and switcher without requesting Accessibility permission or installing global keyboard shortcuts.
+`--ui-self-check` requires a logged-in graphical session. It briefly displays Switch Bar and Switch Rail and checks the Settings panes without requesting Accessibility permission or installing global keyboard shortcuts.
 
 By default, `./scripts/build-app.sh` uses the sole Apple Development certificate in your keychain. If you have multiple certificates, set `CODE_SIGN_IDENTITY` to a certificate SHA-1 or full name. A stable development signature can reduce lost Accessibility permissions after rebuilding. Apple Development signing is still different from the Developer ID signing and Apple notarization needed for public distribution.
 
 ## Data
 
-Switchrail 0.9.1 uses its own bundle ID, `com.dpinney.Switchrail`. On first launch it imports existing view and shortcut preferences from `local.opencontexts.app`. If no Switchrail layout exists, it validates and copies `~/Library/Application Support/OpenContexts/groups.json`, including saved group order and pins. The old data stays intact.
+Switchrail uses its own bundle ID, `com.dpinney.Switchrail`. On first launch it imports existing view and shortcut preferences from `local.opencontexts.app`. If no Switchrail layout exists, it validates and copies `~/Library/Application Support/OpenContexts/groups.json`, including saved group order and pins. The old data stays intact.
 
 Switchrail saves its layout here.
 
@@ -210,7 +164,13 @@ The app first matches windows by app identifier and document URL, falling back t
 
 ## Development and contributions
 
-Issues and pull requests are welcome.
+### Development plan
+
+**Status.** [1.0.2](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.2) is the stable release. The 1.0.3 candidate separates Switch Bar and Switch Rail, adds visual layout and grouping controls, and retires the global search shortcut. Feature work is paused here.
+
+**Before release.** Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form. Check an upgrade from 1.0.2 on a Mac with saved groups, custom keys and previews. Confirm physical ⌘Tab, search, Escape and screen capture across displays, Spaces and full-screen windows.
+
+**When development resumes.** Compare [Rectangle](https://rectangleapp.com/) with current macOS tiling and Switchrail’s existing halves and centering commands. Prioritize only the missing layouts or shortcuts that solve a recurring need.
 
 <details>
 <summary>Publishing a stable Switchrail update</summary>
@@ -234,14 +194,10 @@ Without Apple distribution credentials, you can set the repository variable `REL
 
 </details>
 
-### Switchrail 1.0.2
+### Previous checks
 
-- **App icon.** [Compare the violet arrows with 1.0.1 at Dock sizes](docs/screenshots/switchrail-icon-sizes.png). The [macOS 26 check](https://github.com/dpinney/Switchrail/actions/runs/52370832872) verified all ten packaged icon sizes and launched the app.
-- **Command-Tab.** [Compare 1.0.1 with 20%, 35% and 60% widths](docs/screenshots/switchrail-width.png). At 125% zoom on a 1,920-point display, all four sample titles fit at 35%. With previews and app names, each row shrank from 50 to 40 points before zoom. The [macOS 15 check](https://github.com/dpinney/Switchrail/actions/runs/52372425128) used simulated shortcut input and sample images. Physical keyboard input and screen capture across multiple displays still need a hands-on check.
-
-### Window resizing under consideration
-
-Consider adding [Rectangle](https://rectangleapp.com/)-style window resizing to Switchrail. First compare Rectangle’s layouts and shortcuts with current macOS tiling options to see which gaps are worth filling.
+- **1.0.2 icon.** [Compare the violet arrows with 1.0.1 at Dock sizes](docs/screenshots/switchrail-icon-sizes.png). The [macOS 26 check](https://github.com/dpinney/Switchrail/actions/runs/52370832872) verified all ten packaged icon sizes and launched the app.
+- **Switch Rail width.** [Compare 1.0.1 with 20%, 35% and 60% widths](docs/screenshots/switchrail-width.png). At 125% zoom on a 1,920-point display, all four sample titles fit at 35%. The [macOS 15 check](https://github.com/dpinney/Switchrail/actions/runs/52372425128) used simulated shortcut input and sample images.
 
 ## License
 
