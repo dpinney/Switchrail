@@ -42,6 +42,18 @@ func list(_ element: AXUIElement, depth: Int=0) {
     for child in children.prefix(36) { list(child,depth:depth+1) }
 }
 
+func missionStatus(_ pid: pid_t) async -> Bool? {
+    await Task.detached(priority:.userInitiated) {
+        let dock=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(dock,0.12)
+        guard let elements:[AXUIElement]=get(kAXChildrenAttribute,dock) else {return nil}
+        for e in elements {
+            let id:String?=get(kAXIdentifierAttribute,e)
+            if id=="mc" {return true}
+        }
+        return false
+    }.value
+}
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
     for down in [true,false] {
         let event = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:down)
@@ -214,11 +226,14 @@ final class Probe: NSObject, NSApplicationDelegate {
             var observer: AXObserver?
             var owner:pid_t = 0
             AXUIElementGetPid(root,&owner)
-            if AXObserverCreate(owner,{ _,_,name,_ in
-                note("Notification "+(name as String)+" up=\(ProcessInfo.processInfo.systemUptime)")
-            },&observer) == .success, let observer,let mission=find("mc",in:root) {
+            guard let mission = find("mc",in:root) else {exit(1)}
+            let context = Unmanaged.passRetained(mission).toOpaque()
+            if AXObserverCreate(owner,{ _,target,name,raw in
+                let matches = raw.map { CFEqual(target,Unmanaged<AXUIElement>.fromOpaque($0).takeUnretainedValue()) } ?? false
+                note("Notification "+(name as String)+" matching=\(matches) up=\(ProcessInfo.processInfo.systemUptime)")
+            },&observer) == .success, let observer {
                 CFRunLoopAddSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
-                note("Observation status \(AXObserverAddNotification(observer,mission,kAXUIElementDestroyedNotification as CFString,nil).rawValue)")
+                note("Observation status \(AXObserverAddNotification(observer,root,kAXUIElementDestroyedNotification as CFString,context).rawValue)")
             }
             let start = ProcessInfo.processInfo.systemUptime
             note("Escape start up=\(start)")
@@ -228,8 +243,8 @@ final class Probe: NSObject, NSApplicationDelegate {
             var cleared:Double?
             var worst:Double=0
             while ProcessInfo.processInfo.systemUptime - start < 1.75 {
-                await pause(28)
-                let opened = find("mc",in:root) != nil
+                await pause(15)
+                guard let opened = await missionStatus(owner) else { note("No response from Dock"); continue }
                 let now = ProcessInfo.processInfo.systemUptime - start
                 let count=badges.count
                 let next="native=\(opened) labels=\(count)"
@@ -247,6 +262,7 @@ final class Probe: NSObject, NSApplicationDelegate {
             if let observer {
                 CFRunLoopRemoveSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(observer),.commonModes)
             }
+            Unmanaged<AXUIElement>.fromOpaque(context).release()
             if nativeEnded==nil || !badges.isEmpty { await snapshot("still-open-"+String(index),sc:true) }
             check(nativeEnded != nil && cleared != nil && badges.isEmpty,"The Dock exited Mission Control and all labels cleared \(index)")
             check(worst < 0.30 && ((cleared ?? 9)-(nativeEnded ?? 0)) < 0.35,"No stale panels after the Dock closed \(index)")
