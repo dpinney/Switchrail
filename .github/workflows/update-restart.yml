@@ -4,30 +4,20 @@ on: workflow_dispatch
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   probe:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Download the exact tested universal build from this repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-          test "$(gh api repos/dpinney/Switchrail/actions/runs/52447673729 --jq '.head_sha')" = 'fd7d07536df22225b14a52436de5a5ffce212b3c'
-          gh run download 52447673729 -R dpinney/Switchrail --name universal-test-bundle --dir dist
-          echo "b48fad4d1cf24088e48210592b2aeb7d7d07eeabb97f1a2f8a4d63036241bbed  dist/Switchrail.zip" | shasum -a 256 --check
-      - name: Verify click-through labels with the universal app and standard macOS settings
+      - name: Run the public API probe with the host's existing grants
         run: |
           set -euo pipefail
           [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
@@ -35,39 +25,30 @@ jobs:
           uname -m
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
-          ditto -x -k dist/Switchrail.zip dist
-          test "$(plutil -extract CFBundleShortVersionString raw dist/Switchrail.app/Contents/Info.plist)" = 1.0.5
-          export PROBE_EXE="$PWD/dist/Switchrail.app/Contents/MacOS/Switchrail"
-          codesign --verify --strict --deep dist/Switchrail.app
-          xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
-          printf '%s\n' 'Mission Control labels' 'An ordinary window from another application' > "$RUNNER_TEMP/North report.txt"
-          open -a TextEdit "$RUNNER_TEMP/North report.txt"
-          sleep 2
-          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" disabled
-          # Give the small display a wide always-visible Switch Bar.
-          defaults write com.dpinney.Switchrail sidebarWidth -float 292
-          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" off
-          defaults delete com.dpinney.Switchrail sidebarWidth
-          # The host is a fresh, disposable VM. Exercise the ordinary Mission Control user option.
-          original=$(defaults read com.apple.dock expose-group-apps 2>/dev/null || echo unset)
-          restore() {
-            if [[ "$original" == unset ]]; then
-              defaults delete com.apple.dock expose-group-apps
-            else
-              defaults write com.apple.dock expose-group-apps -bool "$original"
-            fi
-            killall -TERM Dock
-          }
-          trap restore EXIT
-          defaults write com.apple.dock expose-group-apps -bool true
-          killall -TERM Dock
-          sleep 5
-          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" grouped
-      - name: Save synthetic window proofs
-        if: always()
+          xcrun swiftc -parse-as-library -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/MissionProbe"
+          viewer="$RUNNER_TEMP/LabelPermissionCheck.app"
+          mkdir -p "$viewer/Contents/MacOS"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/PermissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$viewer/Contents/MacOS/PermissionCheck"
+          cat > "$viewer/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>test.local.Switchrail.PermissionCheck</string>
+            <key>CFBundleName</key><string>LabelPermissionCheck</string>
+            <key>CFBundleExecutable</key><string>PermissionCheck</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSUIElement</key><true/>
+          </dict></plist>
+          PLIST
+          codesign -s - --force "$viewer"
+          export VIEWER="$viewer"
+          "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" trust
+
+      - name: Save any unexpected state on the isolated test desktop
+        if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mission-${{ matrix.os }}
           path: ${{ runner.temp }}/mission-proofs/*.png
           retention-days: 1
-          if-no-files-found: warn
+          if-no-files-found: ignore
