@@ -53,17 +53,72 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 @main @MainActor
 final class Probe: NSObject, NSApplicationDelegate {
     var windows:[NSWindow]=[]
-    let labels = MissionControlLabels()
+    let app = Process()
     var errors = [String]()
     var variant:String { CommandLine.arguments[2] }
-    var badges:[NSWindow] { NSApp.windows.filter { $0 is NSPanel && $0.level == .statusBar && $0.isVisible } }
+    var badges:[CGRect] {
+        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+        return raw.compactMap { row -> CGRect? in
+            guard row[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+                  row[kCGWindowLayer as String] as? Int == NSWindow.Level.statusBar.rawValue,
+                  let box=row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation:box as CFDictionary),
+                  (rect.height==20 || rect.height==44) else {return nil}
+            return rect
+        }
+    }
+    func currentBars() -> [CGRect] {
+        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+        return raw.compactMap { row -> CGRect? in
+            guard row[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+                  row[kCGWindowLayer as String] as? Int == NSWindow.Level.floating.rawValue,
+                  let box=row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation:box as CFDictionary) else {return nil}
+            return rect
+        }
+    }
+    func checkBounds() {
+        let active = badges
+        let bars = currentBars()
+        note("Switch Bar geometry "+bars.map{desc($0)}.joined(separator:" | "))
+        check(!bars.isEmpty && !active.isEmpty && active.allSatisfy { badge in !bars.contains { $0.intersects(badge) } },"Every label avoids the stationary Switch Bar")
+    }
+    func chooseOtherApp() async {
+        key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        await pause(1100)
+        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+        guard let text=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.TextEdit").first,
+              let window=raw.first(where:{ $0[kCGWindowOwnerPID as String] as? pid_t == text.processIdentifier && $0[kCGWindowLayer as String] as? Int == 0 }),
+              let box=window[kCGWindowBounds as String] as? NSDictionary,
+              let frame=CGRect(dictionaryRepresentation:box as CFDictionary),
+              let target=badges.first(where:{frame.contains($0)}) else {check(false,"TextEdit label visible");key(53);return}
+        click(CGPoint(x:target.midX,y:target.midY))
+        await pause(1100)
+        check(NSWorkspace.shared.frontmostApplication?.bundleIdentifier=="com.apple.TextEdit" && badges.isEmpty,"Clicking the external duplicate opens TextEdit and removes the label")
+    }
+    func testRail() async {
+        let previous=currentBars()
+        func command(_ down:Bool) {
+            let event=CGEvent(keyboardEventSource:nil,virtualKey:55,keyDown:down)
+            event?.type = .flagsChanged
+            event?.flags=down ? .maskCommand : []
+            event?.post(tap:.cghidEventTap)
+        }
+        command(true)
+        key(48,.maskCommand)
+        await pause(500)
+        let rail=currentBars()
+        note("Switch Rail geometry "+rail.map{desc($0)}.joined(separator:" | "))
+        await snapshot("rail",sc:true)
+        check(!rail.isEmpty && rail != previous && badges.isEmpty,"Command-Tab opens Switch Rail without Mission Control labels")
+        key(53,.maskCommand)
+        command(false)
+        await pause(800)
+        check(currentBars()==previous && badges.isEmpty,"Escape restores Switch Bar after Command-Tab")
+    }
     func check(_ condition:Bool,_ name:String){
         if condition { note("PASS: "+name) }
         else { note("FAIL: "+name); errors.append(name) }
-    }
-    func badgeFrame(_ panel:NSWindow) -> CGRect {
-        let frame=panel.frame
-        return CGRect(x:frame.minX,y:(NSScreen.screens.first?.frame.maxY ?? 1080)-frame.maxY,width:frame.width,height:frame.height)
     }
     func click(_ p:CGPoint) {
         for kind:CGEventType in [.mouseMoved,.leftMouseDown,.leftMouseUp] {
@@ -100,11 +155,11 @@ final class Probe: NSObject, NSApplicationDelegate {
             w.backgroundColor=colors[i]
             let rect = CGRect(x:135+i*70, y:112+i*70, width: 790+i*20, height: 580-i*20)
             w.setFrame(rect,display:true)
-            let text=NSTextField(labelWithString:"\(i+1) \(title)")
+            let text=NSTextField(labelWithString:"Window \(i+1)")
             text.font = .boldSystemFont(ofSize:44)
             text.textColor = .white
             text.sizeToFit()
-            text.setFrameOrigin(NSPoint(x:40,y:120))
+            text.setFrameOrigin(NSPoint(x:40,y:320))
             w.contentView?.addSubview(text)
             w.orderFront(nil)
             windows.append(w)
@@ -148,97 +203,96 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
     func go() async {
-        guard let viewer=ProcessInfo.processInfo.environment["VIEWER"],let root=dock() else { exit(1) }
-        let folder=URL(fileURLWithPath:dir)
-        func state() -> String {
-            (try? String(contentsOf:folder.appendingPathComponent("state"),encoding:.utf8)) ?? "absent"
-        }
-        run("/usr/bin/open",["-n",viewer,"--args",dir])
-        for _ in 0..<80 {
-            if state() != "absent" {break}
-            await pause(100)
-        }
-        note("Before entry "+state())
-        check(state() != "absent","Launch Services probe is ready")
+        note("Variant "+variant)
+        guard let binary=ProcessInfo.processInfo.environment["PROBE_EXE"] else {exit(1)}
+        app.executableURL=URL(fileURLWithPath:binary)
+        app.arguments=["-SwitchrailAutomaticUpdates","NO","-sidebarMode","always"] + (variant=="disabled" ? [] : ["-missionControlLabels","YES"])
+        do {try app.run()} catch {note("Failed to run app \(error)");exit(1)}
+        await pause(2600)
+        NSApp.activate(ignoringOtherApps:true)
+        windows[0].makeKeyAndOrderFront(nil)
         await pause(500)
+        check(app.isRunning,"Real Switchrail started pid=\(app.processIdentifier)")
+        await snapshot("desktop")
+        check(badges.isEmpty,"Ordinary desktop clear")
         run("/usr/bin/open",["-a","Mission Control"])
-        await pause(1250)
-        let during=state()
-        note("Inside Mission Control "+during)
-        check(find("mc.windows",in:root) != nil,"Mission Control is genuinely active")
-        if during.contains("trusted=false") {
-            check(during.contains("high=0"),"No labels without a real Accessibility grant")
-        } else {
-            check(during.contains("trusted=true") && during.contains("current=4"),"Labels with existing Launch Services grant")
-        }
-        try? Data().write(to:folder.appendingPathComponent("exit"))
-        await pause(700)
-        labels.setEnabled(true)
-        await pause(700)
-        check(badges.count==4,"All windows after enabling")
-        let center=NSWorkspace.shared.notificationCenter
-        center.post(name:NSWorkspace.screensDidSleepNotification,object:nil)
-        await pause(500)
-        check(badges.isEmpty,"Screen sleep clears labels")
-        center.post(name:NSWorkspace.sessionDidResignActiveNotification,object:nil)
-        center.post(name:NSWorkspace.screensDidWakeNotification,object:nil)
-        await pause(500)
-        check(badges.isEmpty,"No labels in an inactive session")
-        center.post(name:NSWorkspace.sessionDidBecomeActiveNotification,object:nil)
-        await pause(700)
-        check(badges.count==4,"Active session resumes labeling")
-        NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
-        check(badges.isEmpty,"Display change invalidates old frames immediately")
-        await pause(700)
-        check(badges.count==4,"Fresh geometry after display change")
-        for _ in 0..<4 {
-            labels.setEnabled(false)
-            labels.setEnabled(true)
-        }
-        labels.setEnabled(false)
-        await pause(650)
-        check(badges.isEmpty,"Late reads after disable cannot restore stale labels")
-        labels.setEnabled(true)
-        await pause(600)
-        check(badges.count==4,"No duplicate windows after re-enable")
-        for index in 0..<5 {
-            if index>0 {
-                if find("mc",in:root)==nil {
-                    if index % 2 == 1 { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]) }
-                    else {run("/usr/bin/open",["-a","Mission Control"])}
-                }
-                await pause(1100)
-                check(find("mc",in:root) != nil && badges.count==4,"Correct labels on native re-entry \(index)")
-            }
-            check(find("mc",in:root) != nil, "Native view live before Escape \(index)")
-            let start = ProcessInfo.processInfo.systemUptime
+        await pause(1100)
+        await snapshot("mission",sc:true)
+        if variant=="disabled" {
+            check(app.isRunning && badges.isEmpty, "The installed default leaves native Mission Control alone")
             key(53)
-            var state=""
-            var nativeEnded:Double?
-            var cleared:Double?
-            var worst:Double=0
-            while ProcessInfo.processInfo.systemUptime - start < 1.75 {
-                await pause(28)
-                let opened = find("mc",in:root) != nil
-                let now = ProcessInfo.processInfo.systemUptime - start
-                let count=badges.count
-                let next="native=\(opened) labels=\(count)"
-                if next != state {
-                    note("Exit \(index) ms=\(Int(now*1000)) "+next)
-                    state=next
-                }
-                if !opened {
-                    if nativeEnded==nil {nativeEnded=now}
-                    if count==0 && cleared==nil {cleared=now}
-                    if count>0 {worst=max(worst,now-(nativeEnded ?? now))}
-                }
-                if let cleared, now-cleared>0.45 {break}
-            }
-            if nativeEnded==nil || !badges.isEmpty { await snapshot("still-open-"+String(index),sc:true) }
-            check(nativeEnded != nil && cleared != nil && badges.isEmpty,"The Dock exited Mission Control and all labels cleared \(index)")
-            check(worst < 0.30 && ((cleared ?? 9)-(nativeEnded ?? 0)) < 0.35,"No stale panels after the Dock closed \(index)")
+            await pause(800)
+            app.terminate()
+            await pause(950)
+            exit(errors.isEmpty ? 0 : 1)
         }
-        labels.setEnabled(false)
+        if variant=="off" { check(badges.count==5,"Four fixture windows and TextEdit have five separate labels") }
+        else { check(!badges.isEmpty,"Visible grouped badges") }
+        for badge in badges { note("Badge at "+desc(badge)) }
+        checkBounds()
+        key(53)
+        await pause(850)
+        await snapshot("cancel")
+        check(badges.isEmpty,"Escape clears badges")
+        key(125,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        await pause(900)
+        await snapshot("expose",sc:true)
+        check(badges.isEmpty,"App Expose clear")
+        key(53)
+        await pause(850)
+        await snapshot("expose-cancel")
+        key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+        await pause(900)
+        if variant == "off", let root=dock(), let add=find("mc.spaces.add",in:root) {
+            note("Adding a disposable Space \(AXUIElementPerformAction(add,kAXPressAction as CFString).rawValue)")
+            await pause(1000)
+            await snapshot("added")
+            if let list = find("mc.spaces.list",in:root),let desktops:[AXUIElement]=get(kAXChildrenAttribute,list),desktops.count>1 {
+                note("Moving to second desktop \(AXUIElementPerformAction(desktops[1],kAXPressAction as CFString).rawValue)")
+                await pause(1200)
+                await snapshot("desktop-two",sc:true)
+                if find("mc",in:root)==nil { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]);await pause(1000) }
+                await snapshot("two",sc:true)
+                check(badges.isEmpty,"No stale badges on empty second Space")
+                if let list = find("mc.spaces.list",in:root),let desktops:[AXUIElement]=get(kAXChildrenAttribute,list),desktops.count>1 {
+                    note("Back to first \(AXUIElementPerformAction(desktops[0],kAXPressAction as CFString).rawValue)")
+                    await pause(1000)
+                }
+            }
+        }
+        key(53)
+        await pause(900)
+        await snapshot("end")
+        if variant=="off" {
+            key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+            await pause(1200)
+            await snapshot("select",sc:true)
+            let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+            let id = windows[2].windowNumber
+            if let window=raw.first(where:{ $0[kCGWindowNumber as String] as? Int == id }),
+               let box = window[kCGWindowBounds as String] as? NSDictionary,
+               let frame = CGRect(dictionaryRepresentation:box as CFDictionary),
+               let badge = badges.first(where: { frame.contains($0) }) {
+                let rect=badge
+                click(CGPoint(x:rect.midX,y:rect.midY))
+                await pause(1100)
+                await snapshot("selected",sc:true)
+                check(NSApp.keyWindow === windows[2],"Click through duplicate label selects the right native window")
+                check(badges.isEmpty,"Selection clears badges")
+                let before=windows[2].frame
+                key(27,[.maskControl,.maskAlternate,.maskCommand])
+                await pause(950)
+                let after=windows[2].frame
+                note("Focused geometry "+desc(before)+" -> "+desc(after))
+                check(abs(after.width - before.width*0.90)<2 && abs(after.height - before.height*0.90)<2,"Shrink shortcut works after native selection")
+                check(badges.isEmpty,"Resize on desktop is free of labels")
+                await testRail()
+                await chooseOtherApp()
+            } else { check(false,"Hit target for duplicate label") }
+        }
+        check(app.isRunning,"Switchrail still running after test")
+        app.terminate()
+        await pause(1000)
         exit(errors.isEmpty ? 0 : 1)
     }
 }
