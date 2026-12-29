@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import ApplicationServices
 import OpenContextsCore
 
@@ -9,11 +10,19 @@ private enum MissionControlReader {
     private static let queue = DispatchQueue(label: "Switchrail.MissionControl", qos: .utility)
     typealias Layout = MissionControlLayout
 
-    static func read(dock: pid_t) async -> [Layout.Label] {
+    static let elementDestroyed = Notification.Name("Switchrail.DockElementDestroyed")
+
+    struct Snapshot {
+        let mission: AXUIElement
+        let labels: [Layout.Label]
+        let observer: AXObserver?
+    }
+
+    static func read(dock: pid_t, watchExit: Bool) async -> Snapshot? {
         await withCheckedContinuation { result in
             queue.async {
-                let labels = autoreleasepool { snapshot(dock: dock) }
-                result.resume(returning: labels)
+                let value = autoreleasepool { snapshot(dock: dock, watchExit: watchExit) }
+                result.resume(returning: value)
             }
         }
     }
@@ -48,11 +57,23 @@ private enum MissionControlReader {
         return Layout.Thumbnail(frame: CGRect(origin: origin, size: size), title: (data[1] as? String) ?? "")
     }
 
-    private static func snapshot(dock: pid_t) -> [Layout.Label] {
-        guard AXIsProcessTrusted() else { return [] }
+    // The group itself rejects notification registration. Register on the
+    // Dock, then compare the destroyed AX element with our actual group.
+    private static func exitObserver(dock: pid_t, root: AXUIElement) -> AXObserver? {
+        var observer: AXObserver?
+        guard AXObserverCreate(dock, { _, element, _, _ in
+            NotificationCenter.default.post(name: MissionControlReader.elementDestroyed, object: element)
+        }, &observer) == .success, let observer,
+              AXObserverAddNotification(observer, root, kAXUIElementDestroyedNotification as CFString, nil) == .success
+        else { return nil }
+        return observer
+    }
+
+    private static func snapshot(dock: pid_t, watchExit: Bool) -> Snapshot? {
+        guard AXIsProcessTrusted() else { return nil }
         let root = AXUIElementCreateApplication(dock)
         AXUIElementSetMessagingTimeout(root, 0.08)
-        guard let mission = children(root).first(where: { identifier($0) == "mc" }) else { return [] }
+        guard let mission = children(root).first(where: { identifier($0) == "mc" }) else { return nil }
         var tiles: [Layout.Thumbnail] = []
         for display in children(mission) where identifier(display) == "mc.display" {
             for group in children(display) where identifier(group) == "mc.windows" {
@@ -63,7 +84,7 @@ private enum MissionControlReader {
         // from Quartz, which are available without capturing the screen.
         guard !tiles.isEmpty,
               let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                   kCGNullWindowID) as? [[String: Any]] else { return [] }
+                                                   kCGNullWindowID) as? [[String: Any]] else { return nil }
         var switchBars: [CGRect] = []
         let floating = Int(CGWindowLevelForKey(.floatingWindow))
         let windows = raw.compactMap { item -> Layout.Window? in
@@ -81,8 +102,11 @@ private enum MissionControlReader {
             guard let id = item[kCGWindowNumber as String] as? CGWindowID else { return nil }
             return Layout.Window(id: id, pid: pid, frame: frame)
         }
-        guard identifier(mission) == "mc" else { return [] }
-        return Layout.labels(thumbnails: tiles, windows: windows, obstacles: switchBars)
+        let labels = Layout.labels(thumbnails: tiles, windows: windows, obstacles: switchBars)
+        guard !labels.isEmpty else { return nil }
+        let observer = watchExit ? exitObserver(dock: dock, root: root) : nil
+        guard identifier(mission) == "mc" else { return nil }
+        return Snapshot(mission: mission, labels: labels, observer: observer)
     }
 }
 
@@ -90,6 +114,8 @@ private enum MissionControlReader {
 final class MissionControlLabels: NSObject {
     private var polling: Task<Void, Never>?
     private var expiration: Task<Void, Never>?
+    private var exitObserver: AXObserver?
+    private var mission: AXUIElement?
     private var panels: [CGWindowID: MissionLabelPanel] = [:]
     private var current: [MissionControlLayout.Label] = []
     private var enabled = false
@@ -104,8 +130,16 @@ final class MissionControlLabels: NSObject {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(environmentChanged(_:)),
                                                             name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(elementDestroyed(_:)),
+                                               name: MissionControlReader.elementDestroyed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged(_:)),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func elementDestroyed(_ notification: Notification) {
+        guard let mission, let element = notification.object, CFEqual(mission, element as CFTypeRef) else { return }
+        // Invalidate a read that started before exit so it cannot restore a label.
+        restart()
     }
 
     @objc private func environmentChanged(_ notification: Notification) {
@@ -127,39 +161,56 @@ final class MissionControlLabels: NSObject {
     private func restart() {
         polling?.cancel()
         polling = nil
+        stopWatching()
         hide()
         guard enabled, !sleeping, !inactive else { return }
         // The Dock doesn't consistently announce entry. The idle probe only checks
         // its immediate children. Never block the switcher on another process.
         polling = Task { [weak self] in
+            var dockPID: pid_t?
             while !Task.isCancelled {
-                let started = ProcessInfo.processInfo.systemUptime
-                let labels: [MissionControlLayout.Label]
-                if let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first {
-                    labels = await MissionControlReader.read(dock: dock.processIdentifier)
+                let deadline = CACurrentMediaTime() + 0.30
+                let snapshot: MissionControlReader.Snapshot?
+                let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+                    .first?.processIdentifier
+                if pid != dockPID {
+                    self?.stopWatching()
+                    dockPID = pid
+                }
+                if let pid {
+                    snapshot = await MissionControlReader.read(dock: pid, watchExit: self?.mission == nil)
                 } else {
-                    labels = []
+                    snapshot = nil
                 }
                 guard !Task.isCancelled, self != nil else { return }
-                let age = ProcessInfo.processInfo.systemUptime - started
-                self?.present(age < 0.3 ? labels : [])
-                try? await Task.sleep(nanoseconds: labels.isEmpty ? 240_000_000 : 70_000_000)
+                self?.present(snapshot, until: deadline)
+                try? await Task.sleep(nanoseconds: snapshot == nil ? 240_000_000 : 70_000_000)
             }
         }
     }
 
-    private func present(_ labels: [MissionControlLayout.Label]) {
-        guard !labels.isEmpty, let primary = NSScreen.screens.first else {
+    private func present(_ snapshot: MissionControlReader.Snapshot?, until deadline: CFTimeInterval) {
+        guard let snapshot, let primary = NSScreen.screens.first, CACurrentMediaTime() < deadline else {
             hide()
             return
         }
-        // Never leave stale badges on the desktop if the Dock stops responding.
+        mission = snapshot.mission
+        if let observer = snapshot.observer {
+            exitObserver = observer
+            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        // The deadline includes the read and any time spent waiting for AppKit.
         expiration?.cancel()
         expiration = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            let remaining = deadline - CACurrentMediaTime()
+            if remaining > 0 { try? await Task.sleep(nanoseconds: UInt64(remaining * 1e9)) }
             if !Task.isCancelled { self?.hide() }
         }
-        guard labels != current || panels.count != labels.count else { return }
+        let labels = snapshot.labels
+        guard labels != current || panels.count != labels.count else {
+            panels.values.forEach { $0.renew(until: deadline) }
+            return
+        }
         current = labels
         var next: [CGWindowID: MissionLabelPanel] = [:]
         for label in labels {
@@ -168,12 +219,22 @@ final class MissionControlLabels: NSObject {
                   let name = app.localizedName,
                   let icon = app.icon ?? app.bundleURL.map({ NSWorkspace.shared.icon(forFile: $0.path) }) else { continue }
             let panel = panels[id] ?? MissionLabelPanel()
-            if panel.show(label, appName: name, icon: icon, primaryTop: primary.frame.maxY) {
+            if panel.show(label, appName: name, icon: icon, primaryTop: primary.frame.maxY, until: deadline) {
                 next[id] = panel
             }
         }
         for (id, panel) in panels where next[id] == nil { panel.orderOut(nil) }
         panels = next
+    }
+
+    // Thumbnails can briefly stop matching during an animation. Hide them
+    // immediately, but keep observing until the Dock actually closes the view.
+    private func stopWatching() {
+        if let observer = exitObserver {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+            exitObserver = nil
+        }
+        mission = nil
     }
 
     private func hide() {
@@ -226,7 +287,22 @@ private final class MissionLabelPanel: NSPanel {
         contentView = badge
     }
 
-    func show(_ label: MissionControlLayout.Label, appName: String, icon: NSImage, primaryTop: CGFloat) -> Bool {
+    // Core Animation can hide the contents even when the main thread is
+    // temporarily busy. Each fresh snapshot replaces this pending fade.
+    func renew(until deadline: CFTimeInterval) {
+        guard let layer = contentView?.layer else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.04
+        fade.beginTime = layer.convertTime(deadline - fade.duration, from: nil)
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        layer.add(fade, forKey: "expire")
+    }
+
+    func show(_ label: MissionControlLayout.Label, appName: String, icon: NSImage,
+              primaryTop: CGFloat, until deadline: CFTimeInterval) -> Bool {
         let compact = label.visible.height < 48
         let title = label.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let single = compact || title.isEmpty || title == appName
@@ -247,6 +323,8 @@ private final class MissionLabelPanel: NSPanel {
         let width = rect.width - left - 9
         titleField.frame = NSRect(x: left, y: compact ? 3 : (single ? 13 : 21), width: width, height: compact ? 14 : 17)
         appField.frame = NSRect(x: left, y: 6, width: width, height: 14)
+        guard CACurrentMediaTime() < deadline else { return false }
+        renew(until: deadline)
         if !isVisible { orderFrontRegardless() }
         return true
     }
