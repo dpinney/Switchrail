@@ -15,6 +15,8 @@
 "System" = "Système";
 "All windows" = "Toutes les fenêtres";
 "Current app windows" = "Fenêtres de l’app active";
+"Shrink Active Window" = "Rétrécir la fenêtre active";
+"Clear shortcut" = "Effacer le raccourci";
 "Accessibility" = "Accessibilité";
 "Granted" = "Autorisé";
 "Not granted" = "Non autorisé";

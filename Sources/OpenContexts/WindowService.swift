@@ -369,6 +369,71 @@ final class WindowService: ObservableObject {
         commandRequests.removeAll()
     }
 
+    /// Unlike a command on a Switch Rail row, this targets the frontmost window directly.
+    /// The last inventory can be a fraction of a second behind a click or an app switch.
+    func shrinkActiveWindow(owner: pid_t) {
+        if owner == ProcessInfo.processInfo.processIdentifier {
+            guard let key = NSApp.keyWindow, localWindows.values.contains(where: { $0.value === key }) else { return }
+            _ = WindowCommand.shrink(key)
+            return
+        }
+        guard hasAccessibility, NSWorkspace.shared.frontmostApplication?.processIdentifier == owner,
+              let expected = Self.onScreenWindowFrames(only: owner)[owner]?.first?.id else { return }
+        let displays = WindowCommand.Display.current()
+        // A request per press, serialized with other AX commands. Read the new size only
+        // after the previous press finishes, and never retarget a pending press.
+        let id = UUID().uuidString
+        let request = WindowRequest()
+        commandRequests[id] = request
+        commandQueue.async { [weak self] in
+            Self.shrinkFocusedWindow(owner: owner, expected: expected, displays: displays, request: request)
+            DispatchQueue.main.async { [weak self] in self?.commandRequests.removeValue(forKey: id) }
+        }
+    }
+
+    nonisolated private static func shrinkFocusedWindow(owner: pid_t, expected: CGWindowID,
+                                                       displays: [WindowCommand.Display], request: WindowRequest) {
+        guard !request.isCancelled, AXIsProcessTrusted() else { return }
+        let app = AXUIElementCreateApplication(owner)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        guard let window: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app) else { return }
+        AXUIElementSetMessagingTimeout(window, 0.2)
+        var pid: pid_t = 0
+        // The window-number API is optional. Always check the live AX focus again before writing.
+        if let actual = WindowSpaces.windowID(of: window), actual != expected { return }
+        guard AXUIElementGetPid(window, &pid) == .success, pid == owner,
+              let role: String = attribute(kAXRoleAttribute, of: window), role == kAXWindowRole,
+              !boolAttribute(kAXModalAttribute, of: window),
+              !boolAttribute("AXFullScreen", of: window),
+              !boolAttribute(kAXMinimizedAttribute, of: window) else { return }
+        if let subrole: String = attribute(kAXSubroleAttribute, of: window),
+           subrole != kAXStandardWindowSubrole && subrole != kAXUnknownSubrole { return }
+        guard writable(kAXPositionAttribute, on: window), writable(kAXSizeAttribute, on: window),
+              let original = frame(of: window),
+              let visible = WindowCommand.Display.visibleFrame(for: original, in: displays),
+              let plan = WindowShrink(frame: original, visible: visible),
+              boolAttribute(kAXFrontmostAttribute, of: app),
+              let focused: AXUIElement = attribute(kAXFocusedWindowAttribute, of: app),
+              CFEqual(window, focused) else { return }
+
+        func write(_ key: String, _ value: AXValue?) -> Bool {
+            guard let value, !request.isCancelled else { return false }
+            return AXUIElementSetAttributeValue(window, key as CFString, value) == .success
+        }
+        _ = plan.apply(resize: { size in
+            var size = size
+            return write(kAXSizeAttribute, AXValueCreate(.cgSize, &size))
+        }, readFrame: { frame(of: window) }, move: { origin in
+            var origin = origin
+            return write(kAXPositionAttribute, AXValueCreate(.cgPoint, &origin))
+        })
+    }
+
+    nonisolated private static func writable(_ key: String, on element: AXUIElement) -> Bool {
+        var flag = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, key as CFString, &flag) == .success && flag.boolValue
+    }
+
     /// Bind the request to the selected AX element, never to whichever app has focus when it runs.
     func perform(_ command: WindowCommand, id: String, completion: @escaping (Bool) -> Void) {
         if let window = localWindows[id]?.value {
@@ -407,11 +472,6 @@ final class WindowService: ObservableObject {
         if let expected = window.windowID, let actual = WindowSpaces.windowID(of: element),
            actual != expected { return false }
 
-        func writable(_ key: String) -> Bool {
-            var flag = DarwinBoolean(false)
-            return AXUIElementIsAttributeSettable(element, key as CFString, &flag) == .success && flag.boolValue
-        }
-
         func set(_ key: String, _ value: CFTypeRef) -> Bool {
             !request.isCancelled && AXUIElementSetAttributeValue(element, key as CFString, value) == .success
         }
@@ -422,12 +482,12 @@ final class WindowService: ObservableObject {
             let minimize = command == .minimize
             if state.boolValue == minimize { return true }
             guard !minimize || !boolAttribute("AXFullScreen", of: element),
-                  writable(kAXMinimizedAttribute) else { return false }
+                  writable(kAXMinimizedAttribute, on: element) else { return false }
             return set(kAXMinimizedAttribute, NSNumber(value: minimize))
         case .fullscreen:
             guard !boolAttribute(kAXMinimizedAttribute, of: element),
                   let full: NSNumber = attribute("AXFullScreen", of: element),
-                  writable("AXFullScreen") else { return false }
+                  writable("AXFullScreen", on: element) else { return false }
             return set("AXFullScreen", NSNumber(value: !full.boolValue))
         case .zoom:
             guard !boolAttribute("AXFullScreen", of: element),
@@ -452,7 +512,7 @@ final class WindowService: ObservableObject {
                   !boolAttribute(kAXMinimizedAttribute, of: element),
                   let original = frame(of: element),
                   var target = command.destination(for: original, displays: displays),
-                  writable(kAXPositionAttribute) else { return false }
+                  writable(kAXPositionAttribute, on: element) else { return false }
             let resize = target.size != original.size
             func setSize(_ size: CGSize) -> Bool {
                 var value = size
@@ -460,7 +520,7 @@ final class WindowService: ObservableObject {
                 return set(kAXSizeAttribute, sizeValue)
             }
             if resize {
-                guard writable(kAXSizeAttribute), setSize(target.size) else { return false }
+                guard writable(kAXSizeAttribute, on: element), setSize(target.size) else { return false }
                 if let accepted = frame(of: element), !accepted.isEmpty, accepted.size != target.size,
                    let adjusted = command.destination(for: original, displays: displays, constrainedSize: accepted.size) {
                     target = adjusted

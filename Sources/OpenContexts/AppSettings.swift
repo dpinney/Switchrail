@@ -117,6 +117,7 @@ final class AppSettings: ObservableObject {
     @Published private(set) var allWindowsShortcut: KeyboardShortcut
     @Published private(set) var currentAppShortcut: KeyboardShortcut
     @Published private(set) var groupModeShortcut: KeyboardShortcut?
+    @Published private(set) var shrinkActiveWindowShortcut: KeyboardShortcut?
     @Published private(set) var sidebarGroupsEnabled: Bool
     @Published private(set) var switcherGroupsEnabled: Bool
     @Published private(set) var startsInGroupMode: Bool
@@ -142,8 +143,9 @@ final class AppSettings: ObservableObject {
             "switcherUsesSidebarOrder", "sidebarShowsPins", "switcherShowsPins",
             "showUngrouped", "showCreateGroup", "language",
             "sidebarGroupsEnabled", "switcherGroupsEnabled", "startsInGroupMode", "hideMenuBarIcon",
-            "showWindowsFromAllDesktops", "switcherDisplayMode"
-        ] + ShortcutTarget.allCases.map { $0.rawValue + "Shortcut" }
+            "showWindowsFromAllDesktops", "switcherDisplayMode",
+            "allWindowsShortcut", "currentAppShortcut", "groupModeShortcut"
+        ]
         if let legacy = defaults.persistentDomain(forName: source) {
             for key in keys where current[key] == nil {
                 if let value = legacy[key] { defaults.set(value, forKey: key) }
@@ -218,6 +220,15 @@ final class AppSettings: ObservableObject {
                $0.keyCode == shortcut.keyCode
            }) {
             groupModeShortcut = shortcut
+        }
+        if !defaults.bool(forKey: "shrinkActiveWindowDisabled") {
+            let shrink = loadShortcut("shrinkActiveWindowShortcut", fallback: .shrinkActiveWindow)
+            if shrink.canShrink(alongside: allWindowsShortcut, currentAppShortcut, groupMode: groupModeShortcut) {
+                shrinkActiveWindowShortcut = shrink
+            } else {
+                // Keep existing custom shortcuts. Stay off until explicitly recorded or reset.
+                defaults.set(true, forKey: "shrinkActiveWindowDisabled")
+            }
         }
     }
 
@@ -367,6 +378,9 @@ final class AppSettings: ObservableObject {
         case .allWindows: allWindowsShortcut = shortcut
         case .currentApp: currentAppShortcut = shortcut
         case .groupMode: groupModeShortcut = shortcut
+        case .shrinkActiveWindow:
+            shrinkActiveWindowShortcut = shortcut
+            defaults.removeObject(forKey: "shrinkActiveWindowDisabled")
         }
         defaults.set(data, forKey: target.rawValue + "Shortcut")
         return true
@@ -377,6 +391,7 @@ final class AppSettings: ObservableObject {
         case .allWindows: allWindowsShortcut
         case .currentApp: currentAppShortcut
         case .groupMode: groupModeShortcut
+        case .shrinkActiveWindow: shrinkActiveWindowShortcut
         }
     }
 
@@ -385,10 +400,19 @@ final class AppSettings: ObservableObject {
         defaults.removeObject(forKey: "groupModeShortcut")
     }
 
+    func clearShrinkShortcut() {
+        shrinkActiveWindowShortcut = nil
+        defaults.set(true, forKey: "shrinkActiveWindowDisabled")
+        defaults.removeObject(forKey: "shrinkActiveWindowShortcut")
+    }
+
     func resetShortcuts() {
         resetGroupModeShortcut()
         allWindowsShortcut = .allWindows
         currentAppShortcut = .currentApp
+        shrinkActiveWindowShortcut = .shrinkActiveWindow
+        defaults.removeObject(forKey: "shrinkActiveWindowShortcut")
+        defaults.removeObject(forKey: "shrinkActiveWindowDisabled")
         defaults.removeObject(forKey: "allWindowsShortcut")
         defaults.removeObject(forKey: "currentAppShortcut")
         defaults.removeObject(forKey: "sidebarShortcut")
@@ -398,7 +422,7 @@ final class AppSettings: ObservableObject {
     }
 
     static func selfCheck() -> Bool {
-        guard migrationSelfCheck() else { return false }
+        guard migrationSelfCheck(), shrinkShortcutSelfCheck() else { return false }
         let suite = "OpenContexts.self-check.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { return false }
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -586,6 +610,37 @@ final class AppSettings: ObservableObject {
             && settings.sidebarPosition == .left
             && settings.sidebarItemDisplayMode == .icon
             && defaults.string(forKey: "sidebarPosition") == SidebarPosition.left.rawValue
+    }
+
+    private static func shrinkShortcutSelfCheck() -> Bool {
+        let suite = "Switchrail.shrink-shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        guard settings.shrinkActiveWindowShortcut == .shrinkActiveWindow,
+              !settings.setShortcut(.allWindows, target: .shrinkActiveWindow),
+              !settings.setShortcut(.currentApp, target: .shrinkActiveWindow),
+              !settings.setShortcut(.shrinkActiveWindow, target: .allWindows),
+              settings.setShortcut(custom, target: .shrinkActiveWindow),
+              !settings.setShortcut(custom, target: .groupMode),
+              !settings.setShortcut(custom, target: .currentApp),
+              AppSettings(defaults: defaults).shrinkActiveWindowShortcut == custom else { return false }
+        settings.clearShrinkShortcut()
+        guard AppSettings(defaults: defaults).shrinkActiveWindowShortcut == nil,
+              settings.setShortcut(custom, target: .shrinkActiveWindow),
+              AppSettings(defaults: defaults).shrinkActiveWindowShortcut == custom else { return false }
+        // Prior releases allowed a custom switch or group shortcut on the new default.
+        for target in [ShortcutTarget.allWindows, .currentApp, .groupMode] {
+            settings.resetShortcuts()
+            defaults.set(try? JSONEncoder().encode(KeyboardShortcut.shrinkActiveWindow),
+                         forKey: target.rawValue + "Shortcut")
+            let upgraded = AppSettings(defaults: defaults)
+            guard upgraded.shortcut(for: target) == .shrinkActiveWindow,
+                  upgraded.shrinkActiveWindowShortcut == nil else { return false }
+        }
+        settings.resetShortcuts()
+        return AppSettings(defaults: defaults).shrinkActiveWindowShortcut == .shrinkActiveWindow
     }
 
     private static func migrationSelfCheck() -> Bool {

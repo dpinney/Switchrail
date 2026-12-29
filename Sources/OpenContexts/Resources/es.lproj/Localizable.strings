@@ -15,6 +15,8 @@
 "System" = "Sistema";
 "All windows" = "Todas las ventanas";
 "Current app windows" = "Ventanas de la app actual";
+"Shrink Active Window" = "Reducir ventana activa";
+"Clear shortcut" = "Borrar atajo";
 "Accessibility" = "Accesibilidad";
 "Granted" = "Concedido";
 "Not granted" = "Sin conceder";

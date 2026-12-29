@@ -1,4 +1,5 @@
 import AppKit
+import OpenContextsCore
 
 enum WindowCommand: Hashable, Sendable {
     case minimize, restore, zoom, fullscreen, leftHalf, rightHalf, center
@@ -24,25 +25,29 @@ enum WindowCommand: Hashable, Sendable {
             guard let top = screens.first?.frame.maxY else { return [] }
             return screens.map { Display(frame: $0.frame, visible: $0.visibleFrame, primaryTop: top) }
         }
+
+        /// Use the largest overlap. A disconnected display falls back to the primary one.
+        static func visibleFrame(for frame: CGRect, in displays: [Display]) -> CGRect? {
+            var bestArea: CGFloat = 0
+            var screen = displays.first
+            for display in displays {
+                let overlap = display.frame.intersection(frame)
+                guard !overlap.isNull else { continue }
+                let area = overlap.width * overlap.height
+                if area > bestArea { screen = display; bestArea = area }
+            }
+            guard let visible = screen?.visible, visible.width >= 2, visible.height >= 1 else { return nil }
+            return visible
+        }
     }
 
     var changesFrame: Bool { self == .leftHalf || self == .rightHalf || self == .center }
 
-    /// A window straddling two displays belongs to the one it overlaps most.
-    /// If the display was disconnected, recover the window onto the primary screen.
     func destination(for frame: CGRect, displays: [Display], constrainedSize: CGSize? = nil) -> CGRect? {
         guard changesFrame, !frame.isEmpty, !frame.isNull, !frame.isInfinite,
               frame.origin.x.isFinite, frame.origin.y.isFinite,
-              frame.width.isFinite, frame.height.isFinite else { return nil }
-        var bestArea: CGFloat = 0
-        var screen = displays.first
-        for display in displays {
-            let overlap = display.frame.intersection(frame)
-            guard !overlap.isNull else { continue }
-            let area = overlap.width * overlap.height
-            if area > bestArea { screen = display; bestArea = area }
-        }
-        guard let visible = screen?.visible, visible.width >= 2, visible.height >= 1 else { return nil }
+              frame.width.isFinite, frame.height.isFinite,
+              let visible = Display.visibleFrame(for: frame, in: displays) else { return nil }
         if self == .center {
             // Keep the title bar reachable even when an oversized window can't shrink.
             return CGRect(x: max(visible.minX, floor(visible.midX - frame.width / 2)),
@@ -55,6 +60,24 @@ enum WindowCommand: Hashable, Sendable {
         // Apps with minimum widths or integral text cells may accept a different size.
         let x = self == .leftHalf ? visible.minX : max(visible.minX, visible.maxX - size.width)
         return CGRect(origin: CGPoint(x: x, y: visible.minY), size: size)
+    }
+
+    /// AppKit can set both dimensions and the origin together for a Switchrail-owned window.
+    @MainActor
+    static func shrink(_ window: NSWindow) -> Bool {
+        guard window.isVisible, window.isMovable, !window.isMiniaturized, !(window is NSPanel),
+              window.styleMask.contains(.resizable), !window.styleMask.contains(.fullScreen),
+              window.attachedSheet == nil, window.sheetParent == nil,
+              let top = NSScreen.screens.first?.frame.maxY else { return false }
+        let frame = Display.flip(window.frame, around: top)
+        guard let visible = Display.visibleFrame(for: frame, in: Display.current()),
+              let plan = WindowShrink(frame: frame, visible: visible) else { return false }
+        let content = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMinSize))
+        let minimum = CGSize(width: max(window.minSize.width, content.width),
+                             height: max(window.minSize.height, content.height))
+        let target = plan.destination(minimum: minimum)
+        if target != frame { window.setFrame(Display.flip(target, around: top), display: true) }
+        return true
     }
 
     @MainActor
@@ -97,6 +120,11 @@ enum WindowCommand: Hashable, Sendable {
         let a = CGRect(x: 400, y: 80, width: 620, height: 420)
         let b = CGRect(x: -600, y: 100, width: 750, height: 500)
         let c = CGRect(x: 300, y: -700, width: 1200, height: 450)
+        for (frame, screen) in [(a, laptop), (b, left), (c, above)] {
+            guard let visible = Display.visibleFrame(for: frame, in: screens), visible == screen.visible,
+                  let plan = WindowShrink(frame: frame, visible: visible),
+                  visible.contains(plan.destination()) else { return false }
+        }
         guard let first = Self.leftHalf.destination(for: a, displays: screens),
               let second = Self.rightHalf.destination(for: a, displays: screens),
               first.maxX == second.minX, first.union(second) == laptop.visible,
@@ -109,6 +137,7 @@ enum WindowCommand: Hashable, Sendable {
               Self.center.destination(for: .zero, displays: screens) == nil,
               Self.minimize.destination(for: a, displays: screens) == nil else { return false }
         let offscreen = CGRect(x: 4000, y: 2000, width: 1650, height: 1200)
-        return Self.center.destination(for: offscreen, displays: screens)?.origin == laptop.visible.origin
+        return Display.visibleFrame(for: offscreen, in: screens) == laptop.visible
+            && Self.center.destination(for: offscreen, displays: screens)?.origin == laptop.visible.origin
     }
 }

@@ -373,6 +373,18 @@ struct SettingsView: View {
                             HStack {
                                 shortcutButton(target: target)
                                     .disabled(target == .groupMode && !settings.switcherGroupsEnabled)
+                                if target == .shrinkActiveWindow, settings.shrinkActiveWindowShortcut != nil {
+                                    Button {
+                                        shortcuts.cancelRecording()
+                                        settings.clearShrinkShortcut()
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(.secondary)
+                                    .help(L10n.text("Clear shortcut", language: language))
+                                    .accessibilityLabel(L10n.text("Clear shortcut", language: language))
+                                }
                                 if target == .groupMode, settings.groupModeShortcut != nil {
                                     Button {
                                         shortcuts.cancelRecording()
@@ -552,7 +564,7 @@ struct SettingsView: View {
         settings.setSwitcherDisplayMode(.focusedDisplay)
         for language in AppLanguage.allCases where language != .system {
             settings.setLanguage(language)
-            for page in [SettingsPage.bar, .rail, .layout, .keyGuide] {
+            for page in [SettingsPage.bar, .rail, .layout, .shortcuts, .keyGuide] {
                 var view = Self(settings: settings, windowService: service, groupStore: groups,
                                 shortcuts: shortcuts, launchAtLogin: launchAtLogin)
                 view._page = State(initialValue: page)

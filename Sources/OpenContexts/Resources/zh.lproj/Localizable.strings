@@ -15,6 +15,8 @@
 "System" = "跟随系统";
 "All windows" = "所有窗口";
 "Current app windows" = "当前应用窗口";
+"Shrink Active Window" = "缩小当前窗口";
+"Clear shortcut" = "清除快捷键";
 "Accessibility" = "辅助功能";
 "Granted" = "已授权";
 "Not granted" = "未授权";

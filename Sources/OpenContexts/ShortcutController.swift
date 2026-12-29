@@ -6,6 +6,9 @@ struct KeyboardShortcut: Codable, Equatable {
     static let modifierMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate]
     static let allWindows = KeyboardShortcut(keyCode: 48, modifiers: .maskCommand, keyLabel: "Tab")
     static let currentApp = KeyboardShortcut(keyCode: 50, modifiers: .maskCommand, keyLabel: "`")
+    static let shrinkActiveWindow = KeyboardShortcut(
+        keyCode: 27, modifiers: [.maskControl, .maskAlternate, .maskCommand], keyLabel: "-"
+    )
 
     let keyCode: UInt16
     let modifierRawValue: UInt64
@@ -51,6 +54,11 @@ struct KeyboardShortcut: Codable, Equatable {
         keyCode == other.keyCode && modifierRawValue == other.modifierRawValue
     }
 
+    func canShrink(alongside allWindows: KeyboardShortcut, _ currentApp: KeyboardShortcut,
+                   groupMode: KeyboardShortcut?) -> Bool {
+        isValid && !conflicts(with: allWindows) && !conflicts(with: currentApp) && groupMode?.keyCode != keyCode
+    }
+
     init?(event: NSEvent, groupMode: Bool = false) {
         let flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue))
         guard !flags.contains(.maskShift) else { return nil }
@@ -66,18 +74,20 @@ struct KeyboardShortcut: Codable, Equatable {
 }
 
 enum ShortcutTarget: String, CaseIterable {
-    case allWindows, currentApp, groupMode
+    case allWindows, currentApp, groupMode, shrinkActiveWindow
 
     var title: String {
         switch self {
         case .allWindows: "All windows"
         case .currentApp: "Current app windows"
         case .groupMode: "Toggle group mode"
+        case .shrinkActiveWindow: "Shrink Active Window"
         }
     }
 }
 
 enum SwitcherAction: Equatable {
+    case shrinkActiveWindow(pid_t)
     case keepOpen
     case command(SidebarKey)
     case startFiltering
@@ -206,12 +216,14 @@ final class ShortcutController: ObservableObject {
     @Published private(set) var recordingErrorKey: String?
     var onAction: ((SwitcherAction) -> Void)?
     var canBegin: ((Bool) -> Bool)?
+    var activeWindowOwner: (() -> pid_t?)?
     var canDismissSidebar: (() -> Bool)?
     enum EditingState { case idle, menu, drag }
     var editingState: (() -> EditingState)?
     private(set) var allWindowsShortcut = KeyboardShortcut.allWindows
     private(set) var currentAppShortcut = KeyboardShortcut.currentApp
     private var groupModeShortcut: KeyboardShortcut?
+    private var shrinkShortcut: KeyboardShortcut? = .shrinkActiveWindow
     private var switcherGroupsEnabled = true
     var bottomBar = false
 
@@ -231,16 +243,20 @@ final class ShortcutController: ObservableObject {
     private var saveRecording: ((KeyboardShortcut) -> Bool)?
 
     func configure(allWindows: KeyboardShortcut, currentApp: KeyboardShortcut,
-                   groupMode: KeyboardShortcut? = nil, switcherGroupsEnabled: Bool = true) {
+                   groupMode: KeyboardShortcut? = nil, switcherGroupsEnabled: Bool = true,
+                   shrink: KeyboardShortcut? = .shrinkActiveWindow) {
+        // A saved switching or group binding always wins on upgrade.
+        let shrink = shrink.flatMap { $0.canShrink(alongside: allWindows, currentApp, groupMode: groupMode) ? $0 : nil }
         guard allWindows.isValid, currentApp.isValid, !allWindows.conflicts(with: currentApp),
               groupMode?.isValidGroupMode != false,
               allWindows != allWindowsShortcut || currentApp != currentAppShortcut
-                || groupMode != groupModeShortcut
+                || groupMode != groupModeShortcut || shrink != shrinkShortcut
                 || switcherGroupsEnabled != self.switcherGroupsEnabled else { return }
         if let action = state.finish(commit: false) { onAction?(action) }
         allWindowsShortcut = allWindows
         currentAppShortcut = currentApp
         groupModeShortcut = groupMode
+        shrinkShortcut = shrink
         self.switcherGroupsEnabled = switcherGroupsEnabled
     }
 
@@ -558,6 +574,11 @@ final class ShortcutController: ObservableObject {
             }
         }
 
+        // Only a fresh press outside Switch Rail may resize an application window.
+        if !shifted, !isRepeat, shrinkShortcut?.matches(keyCode: keyCode, flags: flags) == true,
+           let owner = activeWindowOwner?() {
+            return .shrinkActiveWindow(owner)
+        }
         let currentAppOnly: Bool
         let shortcut: KeyboardShortcut
         if allWindowsShortcut.matches(keyCode: keyCode, flags: flags) {
@@ -771,7 +792,7 @@ final class ShortcutController: ObservableObject {
         guard controller.recordingTarget == nil, controller.recordingMonitor == nil,
               controller.recordingErrorKey == nil else { return false }
 
-        guard switchingCommandSelfCheck() else { return false }
+        guard switchingCommandSelfCheck(), shrinkShortcutSelfCheck() else { return false }
         let groupKey = KeyboardShortcut(keyCode: 118, modifiers: .maskAlternate, keyLabel: "F4")
         let arrow = KeyboardShortcut(keyCode: 124, modifiers: .maskCommand, keyLabel: "→")
         let arrows = ShortcutController()
@@ -804,6 +825,37 @@ final class ShortcutController: ObservableObject {
               grouped.keyAction(keyCode: 124, flags: .maskCommand) == nil,
               grouped.modifierAction(flags: []) == .commit else { return false }
         return recoverySelfCheck() && filteringSelfCheck()
+    }
+
+    private static func shrinkShortcutSelfCheck() -> Bool {
+        let controller = ShortcutController()
+        let key = KeyboardShortcut.shrinkActiveWindow
+        controller.activeWindowOwner = { 42 }
+        guard key.display == "⌃⌥⌘-",
+              controller.keyAction(keyCode: 27, flags: key.modifiers) == .shrinkActiveWindow(42),
+              controller.keyAction(keyCode: 27, flags: key.modifiers, isRepeat: true) == nil,
+              controller.keyAction(keyCode: 27, flags: key.modifiers) == .shrinkActiveWindow(42),
+              controller.keyAction(keyCode: 27, flags: .maskCommand) == nil,
+              controller.keyAction(keyCode: 27, flags: [.maskAlternate, .maskCommand]) == nil,
+              controller.keyAction(keyCode: 27, flags: key.modifiers.union(.maskShift)) == nil,
+              controller.modifierAction(flags: []) == nil,
+              controller.keyAction(keyCode: 48, flags: .maskCommand) != nil,
+              controller.keyAction(keyCode: 27, flags: key.modifiers) == nil,
+              controller.modifierAction(flags: []) == .commit,
+              controller.state.beginSearch(allowed: true) == .beginSearch,
+              controller.keyAction(keyCode: 27, flags: key.modifiers, characters: "-") == nil,
+              controller.keyAction(keyCode: 53, flags: []) == .cancel else { return false }
+        let custom = KeyboardShortcut(keyCode: 16, modifiers: [.maskControl, .maskAlternate], keyLabel: "Y")
+        controller.configure(allWindows: .allWindows, currentApp: .currentApp, shrink: custom)
+        guard controller.keyAction(keyCode: 27, flags: key.modifiers) == nil,
+              controller.keyAction(keyCode: 16, flags: custom.modifiers) == .shrinkActiveWindow(42) else { return false }
+        controller.activeWindowOwner = { nil }
+        guard controller.keyAction(keyCode: 16, flags: custom.modifiers) == nil else { return false }
+        controller.activeWindowOwner = { 42 }
+        controller.configure(allWindows: .allWindows, currentApp: .currentApp, shrink: nil)
+        guard controller.keyAction(keyCode: 16, flags: custom.modifiers) == nil else { return false }
+        controller.configure(allWindows: key, currentApp: .currentApp)
+        return controller.keyAction(keyCode: 27, flags: key.modifiers) == .begin(currentAppOnly: false, reverse: false)
     }
 
     private static func switchingCommandSelfCheck() -> Bool {

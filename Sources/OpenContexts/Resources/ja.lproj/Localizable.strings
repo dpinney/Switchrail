@@ -15,6 +15,8 @@
 "System" = "システムに合わせる";
 "All windows" = "すべてのウインドウ";
 "Current app windows" = "現在のアプリのウインドウ";
+"Shrink Active Window" = "アクティブウインドウを縮小";
+"Clear shortcut" = "ショートカットを解除";
 "Accessibility" = "アクセシビリティ";
 "Granted" = "許可済み";
 "Not granted" = "未許可";

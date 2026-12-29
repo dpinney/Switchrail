@@ -15,6 +15,8 @@
 "System" = "System";
 "All windows" = "All windows";
 "Current app windows" = "Current app windows";
+"Shrink Active Window" = "Shrink Active Window";
+"Clear shortcut" = "Clear shortcut";
 "Accessibility" = "Accessibility";
 "Granted" = "Granted";
 "Not granted" = "Not granted";
