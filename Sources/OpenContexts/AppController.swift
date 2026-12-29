@@ -379,7 +379,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func applyShortcutSettings() {
         shortcuts.bottomBar = settings.sidebarPosition == .bottom
         shortcuts.configure(allWindows: settings.allWindowsShortcut, currentApp: settings.currentAppShortcut,
-                            search: settings.activeSearchShortcut,
                             groupMode: settings.groupModeShortcut, switcherGroupsEnabled: settings.switcherGroupsEnabled)
     }
 
@@ -693,8 +692,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(withTitle: L10n.text(title, language: settings.language),
                          action: action, keyEquivalent: "").target = self
         }
-        addAction("Show Window Switcher", #selector(showWindowSwitcher))
-        addAction("Focus Sidebar", #selector(focusSidebar))
+        addAction("Show Switch Rail", #selector(showWindowSwitcher))
+        addAction("Focus Switch Bar", #selector(focusSidebar))
         menu.addItem(.separator())
         addAction("Restart Shortcuts", #selector(restartShortcuts))
         menu.addItem(withTitle: L10n.text("Settings…", language: settings.language), action: #selector(showSettings), keyEquivalent: ",").target = self
