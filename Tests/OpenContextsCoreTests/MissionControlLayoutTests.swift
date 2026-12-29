@@ -95,6 +95,21 @@ final class MissionControlLayoutTests: XCTestCase {
         XCTAssertEqual(badge.width, 107)
     }
 
+    func testStationarySwitchBarCannotInterceptAClickThroughALabel() throws {
+        let thumbnail = CGRect(x: 597, y: 467, width: 352, height: 229)
+        for bar in [CGRect(x: 836, y: 553, width: 188, height: 157),
+                    CGRect(x: 648, y: 553, width: 376, height: 157),
+                    CGRect(x: 0, y: 630, width: 1024, height: 80)] {
+            let labels = Layout.labels(thumbnails: [tile(thumbnail)], windows: [window(thumbnail)], obstacles: [bar])
+            let badge = try XCTUnwrap(labels.first).frame(width: 300, primaryTop: 768)
+            let target = CGRect(x: badge.minX, y: 768 - badge.maxY, width: badge.width, height: badge.height)
+            XCTAssertTrue(thumbnail.contains(target))
+            XCTAssertFalse(target.intersects(bar))
+        }
+        XCTAssertTrue(Layout.labels(thumbnails: [tile(thumbnail)], windows: [window(thumbnail)],
+                                    obstacles: [thumbnail]).isEmpty)
+    }
+
     func testHiddenAndTinyWindowsGetNoMisleadingLabel() {
         let inside = a.insetBy(dx: 30, dy: 40)
         let tiny = CGRect(x: 10, y: 20, width: 32, height: 39)

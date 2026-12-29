@@ -46,12 +46,12 @@ public enum MissionControlLayout {
 
     /// Never use a title, window order or proximity as an identity. A unique
     /// match in both directions is required, including during Space transitions.
-    public static func labels(thumbnails: [Thumbnail], windows: [Window]) -> [Label] {
+    public static func labels(thumbnails: [Thumbnail], windows: [Window], obstacles: [CGRect] = []) -> [Label] {
         func same(_ a: CGRect, _ b: CGRect) -> Bool {
             abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 &&
                 abs(a.maxX - b.maxX) <= 1 && abs(a.maxY - b.maxY) <= 1
         }
-        var above: [CGRect] = []
+        var above = obstacles
         var labels: [Label] = []
         for window in windows where window.pid > 0 && window.id != 0 && !window.frame.isEmpty {
             let matches = thumbnails.filter { same($0.frame, window.frame) }

@@ -64,16 +64,25 @@ private enum MissionControlReader {
         guard !tiles.isEmpty,
               let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                    kCGNullWindowID) as? [[String: Any]] else { return [] }
+        var switchBars: [CGRect] = []
+        let floating = Int(CGWindowLevelForKey(.floatingWindow))
         let windows = raw.compactMap { item -> Layout.Window? in
-            guard item[kCGWindowLayer as String] as? Int == 0,
+            guard let layer = item[kCGWindowLayer as String] as? Int,
                   let pid = item[kCGWindowOwnerPID as String] as? pid_t,
-                  let id = item[kCGWindowNumber as String] as? CGWindowID,
+                  layer == 0 || (pid == getpid() && layer == floating),
                   let bounds = item[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+            // A stationary Switch Bar can cover part of a thumbnail on a small
+            // display. A click through a label must still land on the window.
+            if layer == floating {
+                switchBars.append(frame)
+                return nil
+            }
+            guard let id = item[kCGWindowNumber as String] as? CGWindowID else { return nil }
             return Layout.Window(id: id, pid: pid, frame: frame)
         }
         guard identifier(mission) == "mc" else { return [] }
-        return Layout.labels(thumbnails: tiles, windows: windows)
+        return Layout.labels(thumbnails: tiles, windows: windows, obstacles: switchBars)
     }
 }
 
