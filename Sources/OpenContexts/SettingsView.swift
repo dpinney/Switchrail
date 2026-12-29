@@ -233,18 +233,7 @@ struct SettingsView: View {
             Divider()
             permissionSettings
             Divider()
-            settingsRow("Feedback") {
-                if let url = URL(string: "https://github.com/dpinney/Switchrail/issues/new") {
-                    Link(destination: url) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "ladybug").accessibilityHidden(true)
-                            Text(L10n.text("Report a bug on GitHub", language: language))
-                            Image(systemName: "arrow.up.right").font(.caption.bold()).accessibilityHidden(true)
-                        }
-                    }
-                    .buttonStyle(.link)
-                }
-            }
+            settingsRow("Feedback") { ReportBugButton(language: language) }
         }
     }
 

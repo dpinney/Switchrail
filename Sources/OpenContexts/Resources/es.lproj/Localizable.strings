@@ -194,3 +194,5 @@
 "Focus Switch Bar" = "Activar Switch Bar";
 "Feedback" = "Comentarios";
 "Report a bug on GitHub" = "Informar de un error en GitHub";
+"GitHub Issues is disabled for this project." = "Este proyecto tiene GitHub Issues desactivado.";
+"Couldn’t check GitHub Issues. Try again later." = "No se pudo consultar GitHub Issues. Vuelve a intentarlo más tarde.";

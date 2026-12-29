@@ -194,3 +194,5 @@
 "Focus Switch Bar" = "Switch Bar にフォーカス";
 "Feedback" = "フィードバック";
 "Report a bug on GitHub" = "GitHub で不具合を報告";
+"GitHub Issues is disabled for this project." = "このプロジェクトでは GitHub Issues が無効になっています。";
+"Couldn’t check GitHub Issues. Try again later." = "GitHub Issues を確認できませんでした。しばらくしてから再試行してください。";

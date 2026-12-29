@@ -700,8 +700,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         addAction("Check for Updates…", #selector(checkForUpdates))
         menu.addItem(withTitle: L10n.text("View Fork Builds…", language: settings.language),
                      action: #selector(showBuilds), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L10n.text("Accessibility Settings…", language: settings.language), action: #selector(requestAccessibility), keyEquivalent: "")
-            .target = self
+        menu.addItem(withTitle: L10n.text(AccessibilitySettings.paneTitle, language: settings.language) + "…",
+                     action: #selector(requestAccessibility), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: L10n.text("Quit OpenContexts", language: settings.language), action: #selector(quit), keyEquivalent: "q").target = self
         item.menu = menu
