@@ -53,21 +53,21 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 @main @MainActor
 final class Probe: NSObject, NSApplicationDelegate {
     var windows:[NSWindow]=[]
-    var observer: AXObserver?
-    var variant: String { CommandLine.arguments[2] }
-    func observe(_ root:AXUIElement) {
-        var pid:pid_t = 0
-        AXUIElementGetPid(root,&pid)
-        var ax:AXObserver?
-        let result = AXObserverCreate(pid,{ _,e,key,_ in
-            let name: String = get(kAXIdentifierAttribute,e) ?? "unknown"
-            note("AXEvent "+(key as String)+" id="+name)
-        },&ax)
-        guard result == .success,let ax else {return}
-        observer=ax
-        CFRunLoopAddSource(CFRunLoopGetMain(),AXObserverGetRunLoopSource(ax),.commonModes)
-        for key in [kAXCreatedNotification,kAXWindowCreatedNotification,kAXLayoutChangedNotification,kAXFocusedUIElementChangedNotification,kAXSelectedChildrenChangedNotification,kAXUIElementDestroyedNotification,kAXApplicationActivatedNotification,kAXFocusedWindowChangedNotification] {
-            note("Watch \(key) \(AXObserverAddNotification(ax,root,key as CFString,nil).rawValue)")
+    let labels = MissionControlLabels()
+    var errors = [String]()
+    var variant:String { CommandLine.arguments[2] }
+    var badges:[NSWindow] { NSApp.windows.filter { $0 is NSPanel && $0.level == .statusBar && $0.isVisible } }
+    func check(_ condition:Bool,_ name:String){
+        if condition { note("PASS: "+name) }
+        else { note("FAIL: "+name); errors.append(name) }
+    }
+    func badgeFrame(_ panel:NSWindow) -> CGRect {
+        let frame=panel.frame
+        return CGRect(x:frame.minX,y:(NSScreen.screens.first?.frame.maxY ?? 1080)-frame.maxY,width:frame.width,height:frame.height)
+    }
+    func click(_ p:CGPoint) {
+        for kind:CGEventType in [.mouseMoved,.leftMouseDown,.leftMouseUp] {
+            CGEvent(mouseEventSource:nil,mouseType:kind,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
         }
     }
     func find(_ id:String, in e:AXUIElement, depth:Int=0)->AXUIElement? {
@@ -93,7 +93,7 @@ final class Probe: NSObject, NSApplicationDelegate {
         guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" else { exit(1) }
         note("Host AX=\(AXIsProcessTrusted()) capture=\(CGPreflightScreenCaptureAccess()) post=\(CGPreflightPostEventAccess()) pid=\(getpid())")
         for s in NSScreen.screens { note("Display \(desc(s.frame)) \(desc(s.visibleFrame)) scale=\(s.backingScaleFactor)") }
-        for (i,title) in ["North report","Duplicate","Duplicate","Draft 4"].enumerated() {
+        for (i,title) in ["North report.txt","Duplicate","Duplicate","Draft 4"].enumerated() {
             let w = NSWindow(contentRect:.zero,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
             w.title=title
             w.isReleasedWhenClosed=false
@@ -149,18 +149,32 @@ final class Probe: NSObject, NSApplicationDelegate {
     func pause(_ ms:UInt64) async { try? await Task.sleep(nanoseconds: ms*1_000_000) }
     func go() async {
         note("Variant "+variant)
-        if let root=dock() { observe(root) }
+        labels.setEnabled(true)
         await pause(1000)
         await snapshot("desktop")
+        check(badges.isEmpty,"Ordinary desktop clear")
         run("/usr/bin/open",["-a","Mission Control"])
         await pause(1100)
         await snapshot("mission",sc:true)
+        if variant=="off" { check(badges.count>=4,"Each test window has a badge") }
+        else { check(!badges.isEmpty,"Visible grouped badges") }
+        for badge in badges {
+            note("Badge at "+desc(badgeFrame(badge)))
+            check(badge.ignoresMouseEvents && !badge.canBecomeKey && !badge.canBecomeMain,"Click-through, nonactivating")
+        }
+        labels.setEnabled(false)
+        check(badges.isEmpty,"Toggle off removes badges immediately")
+        labels.setEnabled(true)
+        await pause(500)
+        check(!badges.isEmpty,"Enabling during Mission Control")
         key(53)
         await pause(850)
         await snapshot("cancel")
+        check(badges.isEmpty,"Escape clears badges")
         key(125,[.maskControl,.maskSecondaryFn,.maskNumericPad])
         await pause(900)
         await snapshot("expose",sc:true)
+        check(badges.isEmpty,"App Expose clear")
         key(53)
         await pause(850)
         await snapshot("expose-cancel")
@@ -176,6 +190,7 @@ final class Probe: NSObject, NSApplicationDelegate {
                 await snapshot("desktop-two",sc:true)
                 if find("mc",in:root)==nil { key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad]);await pause(1000) }
                 await snapshot("two",sc:true)
+                check(badges.isEmpty,"No stale badges on empty second Space")
                 if let list = find("mc.spaces.list",in:root),let desktops:[AXUIElement]=get(kAXChildrenAttribute,list),desktops.count>1 {
                     note("Back to first \(AXUIElementPerformAction(desktops[0],kAXPressAction as CFString).rawValue)")
                     await pause(1000)
@@ -185,6 +200,25 @@ final class Probe: NSObject, NSApplicationDelegate {
         key(53)
         await pause(900)
         await snapshot("end")
-        exit(0)
+        if variant=="off" {
+            key(126,[.maskControl,.maskSecondaryFn,.maskNumericPad])
+            await pause(1200)
+            await snapshot("select",sc:true)
+            let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+            let id = windows[2].windowNumber
+            if let window=raw.first(where:{ $0[kCGWindowNumber as String] as? Int == id }),
+               let box = window[kCGWindowBounds as String] as? NSDictionary,
+               let frame = CGRect(dictionaryRepresentation:box as CFDictionary),
+               let badge = badges.first(where: { frame.contains(badgeFrame($0)) }) {
+                let rect=badgeFrame(badge)
+                click(CGPoint(x:rect.midX,y:rect.midY))
+                await pause(1100)
+                await snapshot("selected",sc:true)
+                check(NSApp.keyWindow === windows[2],"Click through duplicate label selects the right native window")
+                check(badges.isEmpty,"Selection clears badges")
+            } else { check(false,"Hit target for duplicate label") }
+        }
+        labels.setEnabled(false)
+        exit(errors.isEmpty ? 0 : 1)
     }
 }

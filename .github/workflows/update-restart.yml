@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel]
+        os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
@@ -22,19 +22,14 @@ jobs:
           set -euo pipefail
           [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
           sw_vers
-          # The Dock on this runner image did not reply even to a normal quit.
-          # Restart only that runner's own Dock. No changes to security or grants.
-          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
-          killall -CONT Dock
-          killall -TERM Dock
-          sleep 3
-          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
-          killall -KILL -u "$(id -un)" Dock
-          sleep 5
-          ps -o pid,state,comm -p "$(pgrep -xu "$(id -u)" Dock)"
+          uname -m
           defaults read com.apple.dock expose-group-apps || true
           mkdir "$RUNNER_TEMP/mission-proofs"
-          xcrun swiftc -parse-as-library scripts/MissionProbe.swift -o "$RUNNER_TEMP/MissionProbe"
+          xcrun swiftc -emit-module -emit-object -module-name OpenContextsCore Sources/OpenContextsCore/MissionControlLayout.swift -emit-module-path "$RUNNER_TEMP/OpenContextsCore.swiftmodule" -o "$RUNNER_TEMP/LabelLayout.o"
+          xcrun swiftc -parse-as-library -I "$RUNNER_TEMP" scripts/MissionProbe.swift Sources/OpenContexts/MissionControlLabels.swift "$RUNNER_TEMP/LabelLayout.o" -o "$RUNNER_TEMP/MissionProbe"
+          printf '%s\n' 'Mission Control labels' 'An ordinary window from another application' > "$RUNNER_TEMP/North report.txt"
+          open -a TextEdit "$RUNNER_TEMP/North report.txt"
+          sleep 2
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" off
           # The host is a fresh, disposable VM. Exercise the ordinary Mission Control user option.
           original=$(defaults read com.apple.dock expose-group-apps 2>/dev/null || echo unset)
@@ -48,7 +43,7 @@ jobs:
           }
           trap restore EXIT
           defaults write com.apple.dock expose-group-apps -bool true
-          killall -KILL -u "$(id -un)" Dock
+          killall -TERM Dock
           sleep 5
           "$RUNNER_TEMP/MissionProbe" "$RUNNER_TEMP/mission-proofs" grouped
       - name: Save synthetic window proofs
