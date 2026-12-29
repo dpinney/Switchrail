@@ -169,13 +169,15 @@ The app first matches windows by app identifier and document URL, falling back t
 
 ### Development plan
 
-**Stable release.** [Switchrail 1.0.4](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.4) adds Shrink Active Window and carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Both 1.0.2 and 1.0.3 can update through the [stable channel](updates/stable.json).
+**Stable release.** [Switchrail 1.0.4](https://github.com/dpinney/Switchrail/releases/tag/switchrail-v1.0.4) adds Shrink Active Window and carries forward the Switch Bar and Switch Rail settings from the 1.0.3 direct installer. Versions 1.0.1 through 1.0.3 can update through the [stable channel](updates/stable.json). The [live updater check](https://github.com/dpinney/Switchrail/actions/runs/52445120651) verified the public download, signature and installer helper on macOS.
 
 **Verification.** The [release build](https://github.com/dpinney/Switchrail/actions/runs/52443593159) produced an Intel and Apple silicon app and passed signing, restart and rollback checks. Two-app tests on [macOS 15](https://github.com/dpinney/Switchrail/actions/runs/52443005630) and [macOS 26](https://github.com/dpinney/Switchrail/actions/runs/52444593137) used Accessibility to shrink the focused window from 600 × 400 to its 470 × 260 minimum. The center stayed within one point. Rapid presses after a focus change affected only the second window.
 
+**Mission Control labels.** The separate 1.0.5 candidate adds one opt-in setting. [Native tests](https://github.com/dpinney/Switchrail/actions/runs/52446604050) on macOS 15 (Intel) and 26 (Apple silicon) covered duplicate titles, TextEdit, grouping on and off, Escape, App Exposé, selecting through a label and switching between two Spaces. The Dock’s Accessibility identifiers can change across system updates. If the expected view or an unambiguous frame is missing, hide the label. Verify simultaneous physical displays with different scaling in addition to the layout tests.
+
 **Follow-up checks.** Try repeated presses in apps with minimum sizes or text grids, especially across physical displays with different scaling. Check saved shortcuts, groups, ⌘Tab, search and previews after an upgrade. Enable Issues on this fork and verify **General → Report a bug on GitHub** opens the Switchrail form.
 
-**Scope.** Leave corner placement and native tiling to macOS. Keep the existing half-screen and center commands. Revisit [Rectangle](https://rectangleapp.com/) only for recurring needs that macOS and Switchrail still leave unmet.
+**Scope.** Keep [1.0.5](https://github.com/dpinney/Switchrail/pull/7) focused on Mission Control labels. Leave corner placement and native tiling to macOS. Keep the existing half-screen and center commands. Revisit [Rectangle](https://rectangleapp.com/) only for recurring needs that macOS and Switchrail still leave unmet.
 
 <details>
 <summary>Publishing a stable Switchrail update</summary>
