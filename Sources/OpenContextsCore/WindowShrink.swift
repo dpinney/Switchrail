@@ -36,18 +36,21 @@ public struct WindowShrink {
     /// an app's minimum size or text-cell increments cannot nudge the window on each press.
     public func apply(resize: (CGSize) -> Bool, readFrame: () -> CGRect?, move: (CGPoint) -> Bool) -> Bool {
         let requested = destination()
-        guard requested.size != original.size else { return true }
+        guard requested.size != original.size else {
+            return requested.origin == original.origin || move(requested.origin)
+        }
         guard resize(requested.size) else { return false }
         guard let actual = readFrame(), actual.size.width > 0, actual.size.height > 0,
               actual.size.width <= original.width, actual.size.height <= original.height else {
             _ = resize(original.size)
             return false
         }
-        if actual.size == original.size { return true }
+        // An app at its minimum can accept the write without shrinking. Still
+        // bring its title bar back onto the usable display if it overhangs.
         let origin = centered(size: actual.size).origin
         guard actual.origin != origin else { return true }
         guard move(origin) else {
-            _ = resize(original.size)
+            if actual.size != original.size { _ = resize(original.size) }
             return false
         }
         return true
