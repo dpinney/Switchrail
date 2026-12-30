@@ -26,7 +26,7 @@ struct SwitchingRows {
             }
             if !grouped, let id = session.groupIDs[window.id], id != GroupStore.ungroupedID,
                let name = headings[id] { context.append(name) }
-            if !context.isEmpty { window.title = ([window.displayTitle] + context).joined(separator: " · ") }
+            window.listContext = context
             return window
         }
         if grouped {
