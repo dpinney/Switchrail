@@ -77,6 +77,23 @@ final class WindowSearchTests: XCTestCase {
         XCTAssertEqual(match.titleRanges.map { title.substring(with: $0) }, ["Café", "Open"])
     }
 
+    func testSearchInsideLeadingEmojiPreservesTheWholeCharacter() throws {
+        let joined = window("joined", app: "Editor", title: "🧑‍💻 Notes")
+        let literal = window("literal", app: "Editor", title: "💻")
+        let matches = WindowSearch.filter([joined, literal], query: "💻")
+        XCTAssertEqual(matches.map(\.window.id), ["literal", "joined"])
+        let match = try XCTUnwrap(matches.first { $0.window == joined })
+        XCTAssertEqual(match.titleRanges, [NSRange(location: 0, length: "🧑‍💻".utf16.count)])
+    }
+
+    func testHighlightIncludesModifiersInAppsAndTitles() throws {
+        let item = window("1", app: "👍🏽 Notes", title: "Re: 👍🏽")
+        let match = try XCTUnwrap(WindowSearch.match(item, query: "👍"))
+        let length = "👍🏽".utf16.count
+        XCTAssertEqual(match.appRanges, [NSRange(location: 0, length: length)])
+        XCTAssertEqual(match.titleRanges, [NSRange(location: 4, length: length)])
+    }
+
     func testPinyinMatchesChineseAppNamesAndTitles() throws {
         let wechat = window("1", app: "微信", title: "文件传输助手")
         let full = try XCTUnwrap(WindowSearch.match(wechat, query: "WeiXin"))

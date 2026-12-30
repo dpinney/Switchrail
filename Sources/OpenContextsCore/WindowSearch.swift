@@ -44,11 +44,16 @@ public enum WindowSearch {
                 || previous.isLowercase && text[index].isUppercase
         }
 
-        if let range = text.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]) {
+        if let range = text.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]), !range.isEmpty {
+            // Foundation can match a scalar inside the first emoji. Walking
+            // backwards from there would step before the start of the string.
+            let start = range.lowerBound.samePosition(in: text)
             let score = range == text.startIndex..<text.endIndex ? 1_000
                 : range.lowerBound == text.startIndex ? 700
-                : isWordStart(range.lowerBound) ? 600 : 500
-            return (score, [NSRange(range, in: text)])
+                : start.map(isWordStart) == true ? 600 : 500
+            let highlight = start != nil && range.upperBound.samePosition(in: text) != nil
+                ? range : text.rangeOfComposedCharacterSequences(for: range)
+            return (score, [NSRange(highlight, in: text)])
         }
 
         return matchPinyin(text, token: token)
