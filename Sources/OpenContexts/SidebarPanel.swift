@@ -1645,6 +1645,13 @@ final class SidebarPanel: NSPanel, NSMenuDelegate {
         smokeShowsAppNames && windowRows.allSatisfy { $0.smokeAppNameFits }
     }
 
+    var smokeGlassContent: NSView? {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), material is NSGlassEffectView { return materialContent }
+        #endif
+        return nil
+    }
+
     func smokeSetPreviews(_ images: [NSImage]) {
         for (row, image) in zip(windowRows, images) { row.preview?.displayPreview(image) }
     }

@@ -763,6 +763,15 @@ enum PanelSmokeCheck {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard let view = panel.contentView else { throw CocoaError(.fileWriteUnknown) }
         view.wantsLayer = true
+        func writeProof(_ name: String) throws {
+            try exportView(view, to: directory, name: name)
+            // The offscreen glass compositor can return a solid white panel.
+            // Keep that capture and render the fixture's own rows separately.
+            if let content = panel.smokeGlassContent {
+                content.wantsLayer = true
+                try exportView(content, to: directory, name: name + "-content")
+            }
+        }
         func window(_ bundle: String, _ name: String, _ title: String) -> WindowInfo {
             WindowInfo(id: bundle, appID: "com.apple.\(bundle)", appName: name, title: title, processID: .max)
         }
@@ -790,7 +799,7 @@ enum PanelSmokeCheck {
                 panel.setSwitching(true)
                 panel.setKeyboardSelection(.window("Notes"))
                 if mode != .off { panel.smokeSetPreviews(colors.map(samplePreview)) }
-                try exportView(view, to: directory, name: "width-\(Int(percent))-\(mode.rawValue)")
+                try writeProof("width-\(Int(percent))-\(mode.rawValue)")
                 panel.setSwitching(false)
             }
         }
@@ -818,7 +827,7 @@ enum PanelSmokeCheck {
                     panel.smokeSetPreviews([NSColor.systemBlue, .systemTeal, .systemGreen, .systemOrange,
                                             .systemIndigo, .darkGray, .systemRed].map(samplePreview))
                 }
-                try exportView(view, to: directory, name: "\(layout)-\(style)")
+                try writeProof("\(layout)-\(style)")
                 panel.setSwitching(false)
             }
         }
