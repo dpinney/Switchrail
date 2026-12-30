@@ -94,6 +94,16 @@ final class WindowSearchTests: XCTestCase {
         XCTAssertEqual(match.titleRanges, [NSRange(location: 4, length: length)])
     }
 
+    func testSingleEmojiRanksLiteralAndPrefixBeforeJoinedComponent() {
+        let rows = [window("joined", app: "Editor", title: "Notes 🧑‍💻"),
+                    window("prefix", app: "Editor", title: "💻 Notes"),
+                    window("literal", app: "Editor", title: "💻")]
+        let matches = WindowSearch.filter(rows, query: "💻")
+        XCTAssertEqual(matches.map(\.window.id), ["literal", "prefix", "joined"])
+        XCTAssertEqual(matches.last?.titleRanges, [NSRange(location: 6, length: "🧑‍💻".utf16.count)])
+        XCTAssertEqual(WindowSearch.filter(rows, query: "🧑‍💻").map(\.window.id), ["joined"])
+    }
+
     func testPinyinMatchesChineseAppNamesAndTitles() throws {
         let wechat = window("1", app: "微信", title: "文件传输助手")
         let full = try XCTUnwrap(WindowSearch.match(wechat, query: "WeiXin"))

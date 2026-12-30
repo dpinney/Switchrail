@@ -44,6 +44,18 @@ public enum WindowSearch {
                 || previous.isLowercase && text[index].isUppercase
         }
 
+        // Foundation differs across platforms on matches inside joined emoji.
+        // Search by character so the highlight always covers the whole symbol.
+        if let symbol = token.unicodeScalars.first, !symbol.isASCII, symbol.properties.isEmoji,
+           token.unicodeScalars.count == 1,
+           let index = text.firstIndex(where: { $0.unicodeScalars.contains(symbol) }) {
+            let score = text == token ? 1_000
+                : text[index].unicodeScalars.first != symbol ? 500
+                : index == text.startIndex ? 700
+                : isWordStart(index) ? 600 : 500
+            return (score, [NSRange(index..<text.index(after: index), in: text)])
+        }
+
         if let range = text.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]), !range.isEmpty {
             // Foundation can match a scalar inside the first emoji. Walking
             // backwards from there would step before the start of the string.
