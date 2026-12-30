@@ -29,4 +29,24 @@ final class WindowInfoTests: XCTestCase {
         window.title = "Safari tips — Safari Extensions"
         XCTAssertEqual(window.listTitles.window, window.title)
     }
+
+    func testSwitchingContextFollowsTheTitleWithoutRepeatingOrHidingTheApp() {
+        var window = WindowInfo(id: "1", appID: "browser", appName: "Safari",
+                                title: "Field notes — Safari", processID: 1)
+        window.listContext = ["Desktop 2", "Research"]
+        XCTAssertEqual(window.listTitles.window, "Field notes · Desktop 2 · Research")
+        XCTAssertEqual(window.listTitles.app, "Safari")
+        XCTAssertEqual(window.displayTitle, "Field notes — Safari · Desktop 2 · Research")
+        XCTAssertEqual(window.title, "Field notes — Safari")
+
+        for title in ["", "Safari", "Safari — SAFARI"] {
+            window.title = title
+            XCTAssertEqual(window.listTitles.window, "Safari · Desktop 2 · Research")
+            XCTAssertNil(window.listTitles.app)
+        }
+        window.title = "Inbox"
+        window.listContext = ["Desktop 2", "Safari"]
+        XCTAssertEqual(window.listTitles.window, "Inbox · Desktop 2 · Safari")
+        XCTAssertNil(window.listTitles.app)
+    }
 }
