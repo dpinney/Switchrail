@@ -85,6 +85,35 @@ final class WindowShrinkTests: XCTestCase {
         XCTAssertEqual(moves, 2, "A window at minimum size should stay put")
     }
 
+    func testMinimumSizeStillRecoversAnOffscreenWindow() throws {
+        for frame in [initial.offsetBy(dx: -150, dy: -100), initial.offsetBy(dx: 1800, dy: 900)] {
+            let plan = try XCTUnwrap(WindowShrink(frame: frame, visible: screen))
+            var actual = frame
+            var moves = 0
+            // The app accepts the AX write but clamps it to its current minimum size.
+            XCTAssertTrue(plan.apply(resize: { _ in true }, readFrame: { actual }, move: {
+                actual.origin = $0
+                moves += 1
+                return true
+            }))
+            XCTAssertEqual(actual, plan.destination(minimum: frame.size))
+            XCTAssertTrue(screen.contains(actual))
+            XCTAssertEqual(moves, 1)
+        }
+    }
+
+    func testRoundingToTheSameSizeOnlyMovesWhenNecessary() throws {
+        for frame in [CGRect(x: 200, y: 100, width: 4, height: 4),
+                      CGRect(x: -100, y: -100, width: 4, height: 4)] {
+            let plan = try XCTUnwrap(WindowShrink(frame: frame, visible: screen))
+            var moves: [CGPoint] = []
+            XCTAssertTrue(plan.apply(resize: { _ in XCTFail(); return false },
+                                     readFrame: { XCTFail(); return nil },
+                                     move: { moves.append($0); return true }))
+            XCTAssertEqual(moves, screen.contains(frame) ? [] : [screen.origin])
+        }
+    }
+
     func testRefusedResizeDoesNotMoveTheWindow() throws {
         let plan = try XCTUnwrap(WindowShrink(frame: initial, visible: screen))
         XCTAssertFalse(plan.apply(resize: { _ in false }, readFrame: { XCTFail(); return nil },
