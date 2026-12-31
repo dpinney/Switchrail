@@ -526,14 +526,23 @@ public final class GroupStore: ObservableObject {
                          visibleOrderByGroup: [String: [String]]? = nil) {
         normalizeDuplicateRecords(preferredSavedIDs: preferredSavedIDs, pinnedSlots: pinnedSlots)
         if let visibleOrderByGroup {
+            let liveIDs = Set(activeWindows.keys.compactMap { savedIDByWindowID[$0] })
             for (groupID, visibleIDs) in visibleOrderByGroup where groups.contains(where: { $0.id == groupID }) {
                 alignSavedOrder(in: groupID, with: visibleIDs)
                 let records = windowsByGroup[groupID, default: []]
-                let retainedIDs = Set(records.map(\.id))
-                let savedIDs = visibleIDs.compactMap { savedIDByWindowID[$0] }.filter(retainedIDs.contains)
-                let positions = Dictionary(uniqueKeysWithValues: savedIDs.enumerated().map { ($0.element, $0.offset) })
+                // Pin slots count all live windows. A sidebar preview omits other
+                // Spaces, so reserve their pins before numbering the edited rows.
+                let edited = Set(visibleIDs.compactMap { savedIDByWindowID[$0] })
+                let live = records.filter { liveIDs.contains($0.id) }
+                let otherPins = live.compactMap { record -> (String, Int)? in
+                    guard !edited.contains(record.id), let slot = record.pinnedPosition else { return nil }
+                    return (record.id, slot)
+                }
+                let ordered = Self.arrangedWindowIDs(live.map(\.id), pinned: otherPins)
+                let positions = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, $0.offset) })
                 for index in records.indices where records[index].pinnedPosition != nil {
-                    if let position = positions[records[index].id] {
+                    let id = records[index].id
+                    if edited.contains(id), let position = positions[id] {
                         windowsByGroup[groupID]?[index].pinnedPosition = position
                     }
                 }
@@ -626,13 +635,17 @@ public final class GroupStore: ObservableObject {
             }
             var seenPinnedKeys = Set<WindowKey>()
             let distinctSlots = slots.filter { seenPinnedKeys.insert($0.0).inserted }
+            var nextSlot = 0
             for (key, index) in distinctSlots.sorted(by: { $0.1 < $1.1 }) {
                 guard let current = keptWindows.firstIndex(where: {
                     $0.appID == key.appID && $0.title == key.title && $0.pinnedPosition != nil
                 }) else { continue }
                 var pinned = keptWindows.remove(at: current)
                 pinned.pinnedPosition = index
-                keptWindows.insert(pinned, at: min(index, keptWindows.count))
+                // Repeated insertion at the same slot would flip tied pins on every save.
+                let insertion = min(max(index, nextSlot), keptWindows.count)
+                keptWindows.insert(pinned, at: insertion)
+                nextSlot = insertion + 1
             }
             if keptWindows != oldWindows { windowsByGroup[group.id] = keptWindows }
         }
