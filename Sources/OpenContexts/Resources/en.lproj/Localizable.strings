@@ -76,6 +76,9 @@
 "No windows in this group" = "No windows in this group";
 "Menu bar" = "Menu bar";
 "Hide menu bar icon" = "Hide menu bar icon";
+"Mission Control" = "Mission Control";
+"Show window titles, app names and icons" = "Show window titles, app names and icons";
+"Enable %@ for window labels." = "Enable %@ for window labels.";
 "While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings." = "While the icon is hidden, open Switchrail again from Applications or Spotlight to show Settings.";
 "Startup" = "Startup";
 "Open at login" = "Open at login";

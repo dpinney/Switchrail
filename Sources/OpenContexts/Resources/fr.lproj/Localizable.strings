@@ -76,6 +76,9 @@
 "No windows in this group" = "Aucune fenêtre dans ce groupe";
 "Menu bar" = "Barre des menus";
 "Hide menu bar icon" = "Masquer l’icône de la barre des menus";
+"Mission Control" = "Mission Control";
+"Show window titles, app names and icons" = "Afficher les titres, les noms et les icônes des apps";
+"Enable %@ for window labels." = "Activez « %@ » pour afficher les étiquettes.";
 "While the icon is hidden, open OpenContexts again from Applications or Spotlight to show Settings." = "Lorsque l’icône est masquée, rouvrez Switchrail depuis Applications ou Spotlight pour afficher les réglages.";
 "Startup" = "Démarrage";
 "Open at login" = "Ouvrir à l’ouverture de session";

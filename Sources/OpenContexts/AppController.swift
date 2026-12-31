@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let windowService = WindowService()
     private let groupStore: GroupStore
     private let shortcuts = ShortcutController()
+    private let missionControlLabels = MissionControlLabels()
     private let settings: AppSettings
 
     override convenience init() {
@@ -92,6 +93,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         stopDismissal()
+        missionControlLabels.setEnabled(false)
         shortcuts.stop()
         windowService.saveHiddenWindowHistory()
         windowService.stop()
@@ -165,6 +167,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowService.$focusedWindowID.removeDuplicates().sink { [weak self] id in
             self?.sidebars.values.forEach { $0.updateFocusedWindow(id) }
         }.store(in: &cancellables)
+
+        settings.$missionControlLabels.combineLatest(windowService.$hasAccessibility)
+            .map { enabled, trusted in enabled && trusted }
+            .removeDuplicates()
+            .sink { [weak self] in self?.missionControlLabels.setEnabled($0) }
+            .store(in: &cancellables)
 
         windowService.$hasAccessibility.removeDuplicates().sink { [weak self] trusted in
             guard let self else { return }
