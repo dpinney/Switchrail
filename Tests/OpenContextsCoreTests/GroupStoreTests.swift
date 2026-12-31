@@ -750,6 +750,75 @@ final class GroupStoreTests: XCTestCase {
         XCTAssertEqual(store.windows(in: GroupStore.ungroupedID).map(\.id), ["a", "b", "c", "d"])
     }
 
+    func testKeyboardReorderKeepsVisiblePinAfterWindowOnAnotherSpace() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = GroupStore(fileURL: url)
+        var other = window("other", title: "Other")
+        other.space = WindowSpace(id: 2, index: 2, isCurrent: false)
+        let all = [other, window("mail", title: "Mail"), window("notes", title: "Notes"),
+                   window("chat", title: "Chat")]
+        store.reconcile(all)
+        store.togglePin(id: "chat")
+        let visible = store.sidebarWindows(recent: all, grouped: true, savedOrder: true).mapValues { $0.map(\.id) }
+        XCTAssertTrue(store.moveSidebarTarget(.window("notes"), direction: -1, acrossGroups: false, visible: visible))
+        let restarted = GroupStore(fileURL: url)
+        restarted.reconcile(all.reversed())
+        for current in [store, restarted] {
+            XCTAssertEqual(current.orderedWindowIDs, ["other", "notes", "mail", "chat"])
+            XCTAssertEqual(current.pinPosition(id: "chat"), 3)
+        }
+    }
+
+    func testDropReservesOffSpacePinButSkipsClosedWindow() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = GroupStore(fileURL: url)
+        var other = window("other", title: "Other")
+        other.space = WindowSpace(id: 2, index: 2, isCurrent: false)
+        let live = [other, window("a", title: "A"), window("b", title: "B"), window("c", title: "C")]
+        store.reconcile([window("closed", title: "Closed")] + live)
+        store.togglePin(id: "other")
+        store.togglePin(id: "c")
+        store.updateLiveWindows(live)
+        let preview = ["b", "a", "c"]
+        store.moveWindow(id: "b", to: GroupStore.ungroupedID, before: "a",
+                         visibleOrderByGroup: [GroupStore.ungroupedID: preview])
+        let restarted = GroupStore(fileURL: url)
+        restarted.reconcile(live.reversed())
+        for current in [store, restarted] {
+            XCTAssertEqual(current.orderedWindowIDs, ["b", "other", "a", "c"])
+            XCTAssertEqual(current.pinPosition(id: "other"), 1)
+            XCTAssertEqual(current.pinPosition(id: "c"), 3)
+        }
+    }
+
+    func testEditingAnotherGroupKeepsTiedPinOrderAcrossReconciles() throws {
+        let url = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let root = GroupStore.ungroupedID
+        var a = savedWindow("saved-a", title: "A")
+        var b = savedWindow("saved-b", title: "B")
+        a["pinnedPosition"] = 0
+        b["pinnedPosition"] = 0
+        try writeState([
+            "groups": [["id": root, "name": "未分组"], ["id": "work", "name": "Work"]],
+            "windowsByGroup": [root: [a, b], "work": [savedWindow("saved-c", title: "C"),
+                                                       savedWindow("saved-d", title: "D")]]
+        ], to: url)
+        let all = [window("a", title: "A"), window("b", title: "B"),
+                   window("c", title: "C"), window("d", title: "D")]
+        let store = GroupStore(fileURL: url)
+        store.updateLiveWindows(all)
+        XCTAssertEqual(store.orderedWindowIDs, ["a", "b", "c", "d"])
+        store.moveWindow(id: "d", to: "work", before: "c")
+        XCTAssertEqual(store.orderedWindowIDs, ["a", "b", "d", "c"])
+        let restarted = GroupStore(fileURL: url)
+        restarted.reconcile(all)
+        XCTAssertEqual(restarted.orderedWindowIDs, ["a", "b", "d", "c"])
+        XCTAssertEqual(restarted.pinPosition(id: "b"), 0)
+    }
+
     func testManualDropCanPlaceNotesImmediatelyAfterPinnedMail() throws {
         let fileURL = temporaryFileURL()
         let store = GroupStore(fileURL: fileURL)

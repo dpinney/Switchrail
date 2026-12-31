@@ -189,8 +189,7 @@ final class GroupPersistenceRegressionTests: XCTestCase {
         }
     }
 
-    func testExplicitlyGroupedDocumentBeatsUnrelatedSinglePin() throws {
-        let url = try temporaryFile()
+    private func saveGroupedDocuments(at url: URL) throws -> (String, String) {
         let original = GroupStore(fileURL: url)
         let first = window("one", "Draft", "file:///one")
         let second = window("two", "Draft", "file:///two")
@@ -202,12 +201,80 @@ final class GroupPersistenceRegressionTests: XCTestCase {
         original.moveWindow(id: first.id, to: pinned)
         original.moveWindow(id: second.id, to: other)
         original.togglePin(id: first.id)
+        return (pinned, other)
+    }
 
+    func testExplicitlyGroupedDocumentBeatsUnrelatedSinglePin() throws {
+        let url = try temporaryFile()
+        let (pinned, other) = try saveGroupedDocuments(at: url)
         let restored = GroupStore(fileURL: url)
         restored.reconcile([window("new", "Draft", "file:///two")])
         XCTAssertTrue(restored.windows(in: pinned).isEmpty)
         XCTAssertEqual(restored.windows(in: other).map(\.id), ["new"])
         XCTAssertFalse(restored.isPinned(id: "new"))
+    }
+
+    func testFirstDocumentAfterPinFallbackRestoresBothGroupsAcrossRestart() throws {
+        for initial in [true, false] {
+            let url = try temporaryFile()
+            let (pinned, other) = try saveGroupedDocuments(at: url)
+            let store = GroupStore(fileURL: url)
+            let placeholder = window("b", "Draft")
+            if initial { store.reconcile([placeholder]) } else { store.updateLiveWindows([placeholder]) }
+            XCTAssertTrue(store.isPinned(id: "b"))
+            let before = try Data(contentsOf: url)
+            store.updateLiveWindows([window("b", "Draft", "file:///two")])
+            XCTAssertEqual(store.windows(in: other).map(\.id), ["b"])
+            XCTAssertTrue(store.windows(in: pinned).isEmpty)
+            XCTAssertFalse(store.isPinned(id: "b"))
+            store.flushPendingChanges()
+            XCTAssertEqual(try Data(contentsOf: url), before)
+
+            let next = GroupStore(fileURL: url)
+            next.reconcile([window("x", "Draft", "file:///one"), window("y", "Draft", "file:///two")])
+            XCTAssertEqual(next.windows(in: pinned).map(\.id), ["x"])
+            XCTAssertEqual(next.windows(in: other).map(\.id), ["y"])
+            XCTAssertTrue(next.isPinned(id: "x"))
+        }
+    }
+
+    func testLateDocumentFreesPinForAnotherWindowInTheSameScan() throws {
+        for reversed in [false, true] {
+            let url = try temporaryFile()
+            let (pinned, other) = try saveGroupedDocuments(at: url)
+            let store = GroupStore(fileURL: url)
+            store.reconcile([window("b", "Draft", "")])
+            let rows = [window("a", "Draft", "file:///one"), window("b", "Draft", "file:///two")]
+            store.updateLiveWindows(reversed ? Array(rows.reversed()) : rows)
+            XCTAssertEqual(store.windows(in: pinned).map(\.id), ["a"])
+            XCTAssertEqual(store.windows(in: other).map(\.id), ["b"])
+            XCTAssertTrue(store.isPinned(id: "a"))
+            XCTAssertFalse(store.isPinned(id: "b"))
+        }
+    }
+
+    func testManualEditsAndEstablishedPinsSurviveLaterDocumentChanges() throws {
+        enum Action: CaseIterable { case unpin, move, established, confirmed }
+        for action in Action.allCases {
+            let url = try temporaryFile()
+            let (pinned, other) = try saveGroupedDocuments(at: url)
+            let store = GroupStore(fileURL: url)
+            let known = action == .established ? "file:///one" : nil
+            store.reconcile([window("b", "Draft", known)])
+            var expected = pinned
+            if action == .unpin { store.togglePin(id: "b") }
+            if action == .confirmed { store.updateLiveWindows([window("b", "Draft", "file:///one")]) }
+            if action == .move {
+                store.createGroup(name: "Manual")
+                expected = try XCTUnwrap(store.groups.last?.id)
+                store.moveWindow(id: "b", to: expected)
+            }
+            store.updateLiveWindows([window("b", "Loading")])
+            store.updateLiveWindows([window("b", "Draft", "file:///two")])
+            XCTAssertEqual(store.windows(in: expected).map(\.id), ["b"], "\(action)")
+            XCTAssertTrue(store.windows(in: other).isEmpty, "\(action)")
+            XCTAssertEqual(store.isPinned(id: "b"), action != .unpin, "\(action)")
+        }
     }
 
     func testReadPinAndMoveWithTransientAXValuesKeepUsefulMetadata() throws {
