@@ -19,6 +19,50 @@ final class WindowSpaceTests: XCTestCase {
                        ["recent", "older"])
     }
 
+    func testMultipleCurrentDisplaysKeepRecentOrderWhenOtherDesktopsAreEnabled() throws {
+        let primary = WindowSpace(id: 10, index: 1, isCurrent: true)
+        let secondary = WindowSpace(id: 30, index: 3, isCurrent: true)
+        let other = WindowSpace(id: 20, index: 2, isCurrent: false)
+        let focused = window("focus", app: "Editor", space: secondary)
+        let recent = window("recent", app: "Editor", space: secondary)
+        let older = window("older", app: "Browser", space: primary)
+        let unknown = window("unknown", app: "Viewer", space: nil)
+        let remote = window("remote", app: "Editor", space: other)
+        let windows = [focused, recent, older, unknown, remote]
+        let local = WindowSwitcher.filter(windows, query: "", allSpaces: false)
+        let all = WindowSwitcher.filter(windows, query: "", allSpaces: true)
+        XCTAssertEqual(all.map(\.window.id), local.map(\.window.id) + ["remote"])
+
+        let forward = try XCTUnwrap(SwitcherSession(windows: windows, processID: nil, allSpaces: true,
+            assignments: nil, startsInGroupMode: false, focusedID: focused.id, reverse: false))
+        XCTAssertEqual(forward.selectedWindowID, recent.id)
+
+        let reverse = try XCTUnwrap(SwitcherSession(windows: [focused, older], processID: nil, allSpaces: true,
+            assignments: nil, startsInGroupMode: false, focusedID: focused.id, reverse: true))
+        XCTAssertEqual(reverse.selectedWindowID, older.id)
+    }
+
+    func testSearchAndSavedOrderApplyAcrossVisibleDisplaysBeforeRemoteWindows() throws {
+        let desktop = WindowSpace(id: 10, index: 1, isCurrent: true)
+        let external = WindowSpace(id: 20, index: 2, isCurrent: true)
+        let remote = WindowSpace(id: 30, index: 3, isCurrent: false)
+        let windows = [window("prefix", app: "Code Editor", space: desktop),
+                       window("exact", app: "Code", space: external),
+                       window("away", app: "Code", space: remote)]
+        let matches = WindowSwitcher.filter(windows, query: "Code", allSpaces: true)
+        XCTAssertEqual(matches.map(\.window.id), ["exact", "prefix", "away"])
+
+        var session = try XCTUnwrap(SwitcherSession(windows: windows, processID: nil, allSpaces: true,
+            assignments: nil, startsInGroupMode: false, focusedID: "exact", reverse: false,
+            savedOrder: ["away", "exact", "prefix"]))
+        XCTAssertEqual(session.results.map(\.window.id), ["exact", "prefix", "away"])
+        XCTAssertEqual(session.selectedWindowID, "prefix")
+        XCTAssertTrue(session.refresh(windows: windows, allSpaces: false, assignments: nil,
+                                      savedOrder: ["away", "exact", "prefix"]))
+        XCTAssertEqual(session.results.map(\.window.id), ["exact", "prefix"])
+        XCTAssertEqual(session.selectedWindowID, "prefix")
+    }
+
     func testOtherDesktopsIgnoreRecentOrderAndFollowDesktopIndex() {
         let first = WindowSpace(id: 50, index: 1, isCurrent: false)
         let second = WindowSpace(id: 10, index: 2, isCurrent: false)
