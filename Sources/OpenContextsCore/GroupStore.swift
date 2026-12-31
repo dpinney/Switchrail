@@ -70,6 +70,8 @@ public final class GroupStore: ObservableObject {
     private var savedIDByWindowID: [String: String] = [:]
     // Only newly discovered, unedited rows may be rebound when AX supplies a late identity.
     private var provisionalIDs = Set<String>()
+    // A unique app pin matched before AX supplied this window's first document.
+    private var pendingPinWindowIDs = Set<String>()
     private var pendingSave: DispatchWorkItem?
 
     public convenience init(fileURL: URL? = nil) {
@@ -342,6 +344,7 @@ public final class GroupStore: ObservableObject {
         }
         guard let savedID = savedIDByWindowID[id], let (savedGroupID, index) = location(of: savedID) else { return }
         provisionalIDs.remove(savedID)
+        pendingPinWindowIDs.remove(id)
         updateSavedWindow(id: savedID, from: window)
         let wasPinned = windowsByGroup[savedGroupID]?[index].pinnedPosition != nil
         windowsByGroup[savedGroupID]?[index].pinnedPosition = wasPinned ? nil : position
@@ -393,6 +396,7 @@ public final class GroupStore: ObservableObject {
         let beforeSavedID = windowID.flatMap { savedIDByWindowID[$0] }
         if beforeSavedID == savedID { return }
         provisionalIDs.remove(savedID)
+        pendingPinWindowIDs.remove(id)
         if let window = activeWindows[id] { updateSavedWindow(id: savedID, from: window) }
 
         guard let (sourceGroupID, sourceIndex) = location(of: savedID),
@@ -439,6 +443,7 @@ public final class GroupStore: ObservableObject {
     private func restoreBindings(for windows: [WindowInfo]) {
         let liveIDs = Set(windows.map(\.id))
         let late = Set(windows.compactMap { window -> String? in
+            if pendingPinWindowIDs.contains(window.id), window.documentURL?.isEmpty == false { return window.id }
             guard let old = activeWindows[window.id], old.appID == window.appID,
                   savedIDByWindowID[window.id].map(provisionalIDs.contains) ?? true else { return nil }
             let receivedDocument = old.documentURL?.isEmpty != false && window.documentURL?.isEmpty == false
@@ -459,23 +464,38 @@ public final class GroupStore: ObservableObject {
             }
         }
 
+        let ungroupedIDs = Set(windowsByGroup[Self.ungroupedID, default: []].map(\.id))
+        func groupedDocument(for window: WindowInfo) -> String? {
+            guard let key = Self.documentKey(appID: window.appID, documentURL: window.documentURL),
+                  let matches = savedByKey[key], matches.count == 1, !ungroupedIDs.contains(matches[0])
+            else { return nil }
+            return matches[0]
+        }
+
+        var usedSavedIDs = Set(savedIDByWindowID.filter { liveIDs.contains($0.key) }.values)
+        // Resolve late URLs before reserving exact matches, so another window in
+        // this same scan can reclaim the pin regardless of scan order.
+        if !pendingPinWindowIDs.isEmpty {
+            for window in windows where late.contains(window.id) {
+                guard pendingPinWindowIDs.remove(window.id) != nil,
+                      let exact = groupedDocument(for: window), !usedSavedIDs.contains(exact),
+                      let pin = savedIDByWindowID.removeValue(forKey: window.id) else { continue }
+                usedSavedIDs.remove(pin)
+            }
+        }
         // Reverse once per scan. Rebuilding the dictionary for every match is quadratic at startup.
         let previousBindings = windowIDBySavedID
-        var usedSavedIDs = Set(savedIDByWindowID.filter { liveIDs.contains($0.key) }.values)
         let liveByApp = Dictionary(grouping: windows, by: \.appID)
         let pinnedByApp = Dictionary(grouping: savedByID.values.filter { $0.pinnedPosition != nil },
                                      by: \.appID)
-        let ungroupedIDs = Set(windowsByGroup[Self.ungroupedID, default: []].map(\.id))
         for (appID, live) in liveByApp where live.count == 1 {
             guard let window = live.first, let pinned = pinnedByApp[appID], pinned.count == 1,
                   let saved = pinned.first, savedIDByWindowID[window.id] == nil,
                   !usedSavedIDs.contains(saved.id) else { continue }
             // A unique app pin outranks ungrouped history, but must not take a document
             // that the user explicitly placed in a different custom group.
-            if let key = Self.documentKey(appID: appID, documentURL: window.documentURL),
-               let matches = savedByKey[key], matches.count == 1, !ungroupedIDs.contains(matches[0]) {
-                continue
-            }
+            if groupedDocument(for: window) != nil { continue }
+            if window.documentURL?.isEmpty != false { pendingPinWindowIDs.insert(window.id) }
             if let previous = previousBindings[saved.id] { savedIDByWindowID.removeValue(forKey: previous) }
             savedIDByWindowID[window.id] = saved.id
             usedSavedIDs.insert(saved.id)
@@ -500,6 +520,9 @@ public final class GroupStore: ObservableObject {
                 savedIDByWindowID[window.id] = savedID
                 usedSavedIDs.insert(savedID)
             }
+        }
+        if !pendingPinWindowIDs.isEmpty {
+            pendingPinWindowIDs.formIntersection(savedIDByWindowID.keys)
         }
         if !replaced.isEmpty {
             windowsByGroup[Self.ungroupedID]?.removeAll { replaced.contains($0.id) }
@@ -526,14 +549,23 @@ public final class GroupStore: ObservableObject {
                          visibleOrderByGroup: [String: [String]]? = nil) {
         normalizeDuplicateRecords(preferredSavedIDs: preferredSavedIDs, pinnedSlots: pinnedSlots)
         if let visibleOrderByGroup {
+            let liveIDs = Set(activeWindows.keys.compactMap { savedIDByWindowID[$0] })
             for (groupID, visibleIDs) in visibleOrderByGroup where groups.contains(where: { $0.id == groupID }) {
                 alignSavedOrder(in: groupID, with: visibleIDs)
                 let records = windowsByGroup[groupID, default: []]
-                let retainedIDs = Set(records.map(\.id))
-                let savedIDs = visibleIDs.compactMap { savedIDByWindowID[$0] }.filter(retainedIDs.contains)
-                let positions = Dictionary(uniqueKeysWithValues: savedIDs.enumerated().map { ($0.element, $0.offset) })
+                // Pin slots count all live windows. A sidebar preview omits other
+                // Spaces, so reserve their pins before numbering the edited rows.
+                let edited = Set(visibleIDs.compactMap { savedIDByWindowID[$0] })
+                let live = records.filter { liveIDs.contains($0.id) }
+                let otherPins = live.compactMap { record -> (String, Int)? in
+                    guard !edited.contains(record.id), let slot = record.pinnedPosition else { return nil }
+                    return (record.id, slot)
+                }
+                let ordered = Self.arrangedWindowIDs(live.map(\.id), pinned: otherPins)
+                let positions = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, $0.offset) })
                 for index in records.indices where records[index].pinnedPosition != nil {
-                    if let position = positions[records[index].id] {
+                    let id = records[index].id
+                    if edited.contains(id), let position = positions[id] {
                         windowsByGroup[groupID]?[index].pinnedPosition = position
                     }
                 }
@@ -626,13 +658,17 @@ public final class GroupStore: ObservableObject {
             }
             var seenPinnedKeys = Set<WindowKey>()
             let distinctSlots = slots.filter { seenPinnedKeys.insert($0.0).inserted }
+            var nextSlot = 0
             for (key, index) in distinctSlots.sorted(by: { $0.1 < $1.1 }) {
                 guard let current = keptWindows.firstIndex(where: {
                     $0.appID == key.appID && $0.title == key.title && $0.pinnedPosition != nil
                 }) else { continue }
                 var pinned = keptWindows.remove(at: current)
                 pinned.pinnedPosition = index
-                keptWindows.insert(pinned, at: min(index, keptWindows.count))
+                // Repeated insertion at the same slot would flip tied pins on every save.
+                let insertion = min(max(index, nextSlot), keptWindows.count)
+                keptWindows.insert(pinned, at: insertion)
+                nextSlot = insertion + 1
             }
             if keptWindows != oldWindows { windowsByGroup[group.id] = keptWindows }
         }
@@ -652,6 +688,7 @@ public final class GroupStore: ObservableObject {
             activeWindows = [:]
             savedIDByWindowID = [:]
             provisionalIDs = []
+            pendingPinWindowIDs = []
             updateLiveWindows(windows)
             revision += 1
         case .write:

@@ -20,21 +20,21 @@ public enum WindowSwitcher {
     }
 
     static func sections(_ windows: [WindowInfo], allSpaces: Bool) -> [[WindowInfo]] {
-        guard allSpaces else { return [windows.filter(\.isOnCurrentSpace)] }
-        let ordered = windows.enumerated().sorted { lhs, rhs in
-            let a = lhs.element, b = rhs.element
-            if a.isOnCurrentSpace != b.isOnCurrentSpace { return a.isOnCurrentSpace }
+        // Each display can have its own current Space. Keep all visible windows
+        // together in recent order, just as when other desktops are hidden.
+        let current = windows.filter(\.isOnCurrentSpace)
+        guard allSpaces, current.count < windows.count else { return [current] }
+        let other = windows.filter { !$0.isOnCurrentSpace }.sorted { a, b in
             if a.space?.id != b.space?.id {
                 return (a.space?.index ?? 0) < (b.space?.index ?? 0)
             }
-            if a.isOnCurrentSpace { return lhs.offset < rhs.offset }
             let appOrder = a.appName.localizedStandardCompare(b.appName)
             if appOrder != .orderedSame { return appOrder == .orderedAscending }
             let titleOrder = a.displayTitle.localizedStandardCompare(b.displayTitle)
             return titleOrder == .orderedSame ? a.id < b.id : titleOrder == .orderedAscending
-        }.map(\.element)
-        var sections: [[WindowInfo]] = []
-        for window in ordered {
+        }
+        var sections = current.isEmpty ? [] : [current]
+        for window in other {
             if sections.isEmpty || sections.last?.last?.space?.id != window.space?.id {
                 sections.append([])
             }

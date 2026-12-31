@@ -433,11 +433,15 @@ final class ShortcutController: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        let flags = event.flags
         if type == .flagsChanged {
-            if let action = modifierAction(flags: flags) { emit(action, deferred: true) }
+            if let action = modifierAction(flags: event.flags) { emit(action, deferred: true) }
             return Unmanaged.passUnretained(event)
         }
+        return handleKey(type: type, event: event)
+    }
+
+    private func handleKey(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let flags = event.flags
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         if type == .keyUp {
             nonRepeatingKeys.remove(keyCode)
@@ -452,7 +456,16 @@ final class ShortcutController: ObservableObject {
         if isRepeat, nonRepeatingKeys.contains(keyCode) { return nil }
         if isRepeat, consumedKeys.contains(keyCode), !state.isSwitching { return nil }
 
+        // A swallowed press can outlive recording, a drag or the switcher itself.
+        // A repeat alone does not mean we own the original press or its release.
+        func rememberPress(blockRepeats: Bool = true) {
+            guard !isRepeat else { return }
+            consumedKeys.insert(keyCode)
+            if blockRepeats { nonRepeatingKeys.insert(keyCode) }
+        }
+
         if recordingTarget != nil {
+            rememberPress()
             // Defer AppKit/UI work until after the event tap returns, and swallow even ⌘Tab.
             if let keyEvent = NSEvent(cgEvent: event) {
                 let generation = tapGeneration
@@ -467,7 +480,9 @@ final class ShortcutController: ObservableObject {
         if state.isSwitching {
             switch editingState?() ?? .idle {
             case .menu: return Unmanaged.passUnretained(event)
-            case .drag where keyCode != 53: return nil
+            case .drag where keyCode != 53:
+                rememberPress()
+                return nil
             default: break
             }
         }
@@ -475,10 +490,11 @@ final class ShortcutController: ObservableObject {
         let characters = state.isSwitching ? NSEvent(cgEvent: event).flatMap(Self.searchCharacters) : nil
         guard let action = keyAction(keyCode: keyCode, flags: flags, characters: characters, isRepeat: isRepeat) else {
             // No key commands may reach the frontmost app while the switcher owns input.
-            return state.isSwitching ? nil : Unmanaged.passUnretained(event)
+            guard state.isSwitching else { return Unmanaged.passUnretained(event) }
+            rememberPress()
+            return nil
         }
-        consumedKeys.insert(keyCode)
-        if action == .startFiltering { nonRepeatingKeys.insert(keyCode) }
+        rememberPress(blockRepeats: action == .startFiltering)
         emit(action, deferred: true)
         return nil
     }
@@ -649,6 +665,32 @@ final class ShortcutController: ObservableObject {
     func smokeRelease() {
         guard eventTap == nil, let action = modifierAction(flags: []) else { return }
         emit(action, deferred: false)
+    }
+
+    // Use an in-memory event. Do not install a tap or post a keystroke.
+    private static func keyReleaseSelfCheck() -> Bool {
+        let controller = ShortcutController()
+        controller.onAction = { _ in }
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: true) else { return false }
+        event.flags = .maskCommand
+        func consumed(_ type: CGEventType, repeated: Bool = false) -> Bool {
+            event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+            return controller.handleKey(type: type, event: event) == nil
+        }
+
+        // Search ignores Command-W. Dismissing it must not hand the held key to the next app.
+        guard controller.openSearch(), consumed(.keyDown) else { return false }
+        controller.resetState()
+        guard consumed(.keyDown, repeated: true), consumed(.keyUp),
+              !consumed(.keyDown), !consumed(.keyUp) else { return false }
+
+        // If another app got the original press, it still needs its release.
+        event.flags = []
+        event.setIntegerValueField(.keyboardEventKeycode, value: 125) // Down Arrow
+        guard !consumed(.keyDown), controller.openSearch(), consumed(.keyDown, repeated: true)
+            else { return false }
+        controller.resetState()
+        return !consumed(.keyUp)
     }
 
     private static func recoverySelfCheck() -> Bool {
@@ -824,7 +866,7 @@ final class ShortcutController: ObservableObject {
               grouped.keyAction(keyCode: 48, flags: .maskCommand) == .step(1),
               grouped.keyAction(keyCode: 124, flags: .maskCommand) == nil,
               grouped.modifierAction(flags: []) == .commit else { return false }
-        return recoverySelfCheck() && filteringSelfCheck()
+        return recoverySelfCheck() && filteringSelfCheck() && keyReleaseSelfCheck()
     }
 
     private static func shrinkShortcutSelfCheck() -> Bool {
